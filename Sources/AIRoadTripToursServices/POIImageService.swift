@@ -50,12 +50,23 @@ public actor POIImageService {
 
         print("🌐 No cache found for \(poi.name), fetching from network...")
 
+        // Multi-tier FREE fallback chain before hitting paid Google API:
+        // 1. Wikipedia Commons (FREE, unlimited)
+        // 2. Yelp (FREE, 5,000 calls/day)
+        // 3. Google Places (PAID - last resort)
+
         // Try Wikipedia Commons first
         var images = try await fetchFromWikipedia(poi: poi, limit: limit)
 
-        // If Wikipedia returns no images, try Google Places
+        // If Wikipedia returns no images, try Yelp
         if images.isEmpty {
-            print("📷 No Wikipedia images found for \(poi.name), trying Google Places...")
+            print("📷 No Wikipedia images found for \(poi.name), trying Yelp...")
+            images = try await fetchFromYelp(poi: poi, limit: limit)
+        }
+
+        // If Yelp returns no images, try Google Places as last resort
+        if images.isEmpty {
+            print("📷 No Yelp images found for \(poi.name), trying Google Places...")
             images = try await fetchFromGooglePlaces(poi: poi, limit: limit)
         }
 
@@ -152,6 +163,19 @@ public actor POIImageService {
         }
 
         return images
+    }
+
+    // MARK: - Yelp
+
+    private func fetchFromYelp(poi: POI, limit: Int) async throws -> [POIImage] {
+        // Skip if Yelp API is not configured
+        guard ServiceConfiguration.isYelpConfigured else {
+            print("⚠️ Yelp API key not configured, skipping Yelp image search")
+            return []
+        }
+
+        let yelpService = YelpService()
+        return try await yelpService.fetchImages(for: poi, limit: limit)
     }
 
     // MARK: - Google Places

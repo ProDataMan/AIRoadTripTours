@@ -84,15 +84,23 @@ Track API usage and prevent excessive calls.
 ### Image Sources (Priority Order)
 
 1. **Wikimedia Commons** ✅ Already using - FREE, unlimited
-2. **Unsplash API** - FREE tier: 50 requests/hour
+2. **Yelp Fusion API** ✅ **INTEGRATED** - FREE tier: 5,000 calls/day
+   - https://www.yelp.com/developers
+   - Up to 3 high-quality photos per business
+   - Bonus: Reviews, ratings, price level, hours in same API call
+   - User-generated content from real customers
+3. **Unsplash API** - FREE tier: 50 requests/hour
    - https://unsplash.com/developers
    - High-quality location photos
-3. **Pexels API** - FREE, unlimited
+4. **Pexels API** - FREE, unlimited
    - https://www.pexels.com/api/
    - Stock photos with location search
-4. **Flickr API** - FREE tier available
+5. **Flickr API** - FREE tier available
    - User-uploaded photos with geotags
-5. **Local placeholder** - Category-based icons (current approach)
+6. **Local placeholder** - Category-based icons (current approach)
+
+**Current Fallback Chain:**
+Memory Cache → Disk Cache → Wikipedia (FREE) → Yelp (FREE) → Google Places (PAID - last resort)
 
 ### Rich Content for Narratives
 
@@ -144,27 +152,41 @@ Track API usage and prevent excessive calls.
 3. ✅ **DONE** - Only load images on POI detail view
 4. ✅ **DONE** - Reduce tour image limit from 5 to 1
 5. ✅ **DONE** - Create persistent disk cache for images
+6. ✅ **DONE** - Integrate Yelp API as FREE image source
 
 **Implementation Notes:**
 - Created `ImageDiskCache.swift` - Actor-based persistent cache with 30-day expiration
-- Modified `POIImageService.swift` - Integrated disk cache with memory cache, checks: Memory → Disk → Network
+- Created `YelpService.swift` - FREE image source (5,000 calls/day), includes reviews/ratings
+- Modified `ServiceConfiguration.swift` - Added Yelp API key configuration
+- Modified `POIImageService.swift` - Integrated Yelp in fallback chain (Wikipedia → Yelp → Google)
 - Modified `DiscoverView.swift` - Removed automatic image loading, using SF Symbol category icons
 - Modified `AudioTourManager.swift` - Reduced from 5 images to 1 per POI
+- Updated `.env` - Added new Google API key and Yelp API key placeholder
 - Fixed concurrency issues: Added Sendable conformance to CacheStatistics, added await for actor calls
 
-**Expected Reduction:** ~90% fewer requests (1,300 vs 13,000)
+**Multi-Tier Fallback Chain:**
+1. Memory Cache (NSCache) - Instant, session-only
+2. Disk Cache (ImageDiskCache) - Persistent, 30-day TTL
+3. Wikipedia Commons (FREE) - Unlimited requests
+4. **Yelp Fusion API (FREE)** - 5,000 calls/day, includes photos + reviews + ratings
+5. Google Places (PAID) - Last resort only
+
+**Expected Reduction:** ~95% fewer paid API requests (Google now last resort after 2 FREE sources)
 
 **Remaining Work:**
+- Get Yelp API key from https://www.yelp.com/developers/v3/manage_app
+- Add Yelp API key to .env file
 - Implement lazy loading in POI detail view (currently images still auto-load in some contexts)
 - Add request tracking/monitoring
 - Implement rate limiting
 
-### Phase 2: Multi-Source Content (Next Sprint)
-1. Implement Wikipedia API for narratives
-2. Add Yelp API for reviews
+### Phase 2: Multi-Source Content (IN PROGRESS)
+1. ✅ **DONE** - Integrate Yelp API for reviews and images
+2. Implement Wikipedia API for narrative content
 3. Add OpenWeatherMap for weather context
 4. Create content aggregation service
-5. Add fallback chain: Wikipedia → Wikidata → OpenTripMap → Google
+5. Add News API for recent events about locations
+6. Consider Reddit API for user experiences
 
 **Expected Cost:** Near $0 with occasional Google Places fallback
 

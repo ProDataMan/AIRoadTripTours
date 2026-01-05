@@ -32,5 +32,27 @@ public struct ServiceConfiguration {
         let key = googlePlacesAPIKey
         return !key.isEmpty && key != "YOUR_GOOGLE_PLACES_API_KEY"
     }
+
+    /// Yelp Fusion API key for fetching business data and images (FREE - 5,000 calls/day)
+    /// To obtain an API key:
+    /// 1. Go to https://www.yelp.com/developers/v3/manage_app
+    /// 2. Create a new app
+    /// 3. Copy your API Key
+    /// 4. Add to .env file: YELP_API_KEY=your-key-here
+    public static var yelpAPIKey: String {
+        // Try environment variable (set from .env file or system)
+        if let envKey = ProcessInfo.processInfo.environment["YELP_API_KEY"], !envKey.isEmpty {
+            return envKey
+        }
+
+        // No key found
+        return "YOUR_YELP_API_KEY_HERE"
+    }
+
+    /// Check if Yelp API is configured
+    public static var isYelpConfigured: Bool {
+        let key = yelpAPIKey
+        return !key.isEmpty && key != "YOUR_YELP_API_KEY_HERE"
+    }
 }
 
