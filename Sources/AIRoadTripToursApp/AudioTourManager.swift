@@ -687,7 +687,8 @@ public final class AudioTourManager {
             for poi in pois {
                 group.addTask {
                     do {
-                        let images = try await self.imageService.fetchImages(for: poi, limit: 5)
+                        // Reduced from 5 to 1 image to minimize API costs
+                        let images = try await self.imageService.fetchImages(for: poi, limit: 1)
                         return (poi.id, images)
                     } catch {
                         return (poi.id, [])

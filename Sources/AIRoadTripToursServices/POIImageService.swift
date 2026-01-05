@@ -6,25 +6,49 @@ import AIRoadTripToursCore
 public actor POIImageService {
 
     private let urlSession: URLSession
-    private let imageCache: NSCache<NSString, NSArray>
+    private let imageCache: NSCache<NSString, NSArray>  // Memory cache
+    private let diskCache: ImageDiskCache?  // Persistent disk cache
 
     public init(urlSession: URLSession = .shared) {
         self.urlSession = urlSession
         self.imageCache = NSCache()
         self.imageCache.countLimit = 100
+
+        // Initialize disk cache
+        self.diskCache = try? ImageDiskCache()
     }
 
     /// Fetches images for a POI from Wikipedia Commons, falling back to Google Places if needed.
+    /// Checks disk cache first to minimize API calls.
     /// - Parameters:
     ///   - poi: The point of interest to fetch images for
     ///   - limit: Maximum number of images to fetch (default: 10)
     /// - Returns: Array of POIImage objects
     public func fetchImages(for poi: POI, limit: Int = 10) async throws -> [POIImage] {
-        // Check cache first
+        // Check memory cache first
         let cacheKey = "\(poi.id.uuidString)" as NSString
         if let cached = imageCache.object(forKey: cacheKey) as? [POIImage] {
+            print("✅ Retrieved \(cached.count) images from memory cache for \(poi.name)")
             return cached
         }
+
+        // Check disk cache next (persistent across app sessions)
+        if let diskCache = diskCache, await diskCache.exists(for: poi.id, imageIndex: 0) {
+            print("💾 Found cached images on disk for \(poi.name)")
+            // For now, just mark that we have cached data - actual image loading
+            // happens when displaying via cached URL
+            // Return placeholder POIImage with cached URL
+            let cachedImage = POIImage(
+                url: "disk-cache://\(poi.id.uuidString)_0.jpg",
+                thumbnailURL: nil,
+                caption: nil,
+                attribution: "Cached",
+                source: "disk-cache"
+            )
+            return [cachedImage]
+        }
+
+        print("🌐 No cache found for \(poi.name), fetching from network...")
 
         // Try Wikipedia Commons first
         var images = try await fetchFromWikipedia(poi: poi, limit: limit)
@@ -35,9 +59,16 @@ public actor POIImageService {
             images = try await fetchFromGooglePlaces(poi: poi, limit: limit)
         }
 
-        // Cache results
+        // Cache results in memory
         if !images.isEmpty {
             imageCache.setObject(images as NSArray, forKey: cacheKey)
+
+            // Download and cache first image to disk for offline use
+            if let firstImage = images.first, let urlString = firstImage.thumbnailURL ?? (firstImage.url.isEmpty ? nil : firstImage.url) {
+                Task {
+                    await cacheImageToDisk(urlString: urlString, poi: poi, imageIndex: 0)
+                }
+            }
         }
 
         return images
@@ -265,9 +296,39 @@ public actor POIImageService {
         return value.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
     }
 
-    /// Clears the image cache.
+    // MARK: - Disk Caching
+
+    /// Downloads and caches an image to disk for offline use.
+    private func cacheImageToDisk(urlString: String, poi: POI, imageIndex: Int) async {
+        guard let url = URL(string: urlString) else {
+            print("❌ Invalid URL for caching: \(urlString)")
+            return
+        }
+
+        do {
+            let (data, _) = try await urlSession.data(from: url)
+            try await diskCache?.store(imageData: data, for: poi.id, imageIndex: imageIndex)
+            print("💾 Cached image to disk for POI: \(poi.name)")
+        } catch {
+            print("❌ Failed to cache image to disk: \(error)")
+        }
+    }
+
+    /// Clears both memory and disk caches.
     public func clearCache() {
+        // Clear memory cache
         imageCache.removeAllObjects()
+
+        // Clear disk cache
+        Task {
+            try? await diskCache?.clearAll()
+        }
+        print("🗑️ Cleared all image caches (memory + disk)")
+    }
+
+    /// Returns cache statistics.
+    public func cacheStatistics() async throws -> CacheStatistics? {
+        try await diskCache?.statistics()
     }
 }
 

@@ -388,37 +388,18 @@ struct POIRow: View {
     @Environment(AppState.self) private var appState
     let poi: POI
     let referenceLocation: GeoLocation?
-    @State private var thumbnailImage: POIImage?
-    @State private var isLoadingImage = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            // Thumbnail image with checkmark overlay
+            // Category-based placeholder icon (no API calls!)
             ZStack(alignment: .topLeading) {
                 Group {
-                    if let image = thumbnailImage {
-                        AsyncImage(url: URL(string: image.thumbnailURL ?? image.url)) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                            case .failure, .empty:
-                                Image(systemName: "photo")
-                                    .foregroundStyle(.gray)
-                            @unknown default:
-                                EmptyView()
-                            }
-                        }
-                    } else if isLoadingImage {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "photo")
-                            .foregroundStyle(.gray)
-                    }
+                    Image(systemName: categoryIcon(for: poi.category))
+                        .font(.system(size: 32))
+                        .foregroundStyle(categoryColor(for: poi.category))
                 }
                 .frame(width: 80, height: 80)
-                .background(Color.gray.opacity(0.1))
+                .background(categoryColor(for: poi.category).opacity(0.1))
                 .cornerRadius(8)
                 .clipped()
 
@@ -541,21 +522,41 @@ struct POIRow: View {
             }
         }
         .padding(.vertical, 6)
-        .task {
-            await loadThumbnail()
+    }
+
+    // MARK: - Category Icons & Colors
+
+    private func categoryIcon(for category: POICategory) -> String {
+        switch category {
+        case .restaurant: return "fork.knife"
+        case .cafe: return "cup.and.saucer"
+        case .attraction: return "star.fill"
+        case .museum: return "building.columns"
+        case .park: return "tree.fill"
+        case .historicSite: return "mappin.and.ellipse"
+        case .waterfall: return "water.waves"
+        case .beach: return "beach.umbrella"
+        case .lake: return "water.waves"
+        case .hiking: return "figure.hiking"
+        case .scenic: return "eye.fill"
+        case .hotel: return "bed.double.fill"
+        case .evCharger: return "bolt.car.fill"
+        case .shopping: return "cart.fill"
+        case .entertainment: return "popcorn.fill"
         }
     }
 
-    private func loadThumbnail() async {
-        isLoadingImage = true
-        defer { isLoadingImage = false }
-
-        do {
-            let imageService = POIImageService()
-            let images = try await imageService.fetchImages(for: poi, limit: 1)
-            thumbnailImage = images.first
-        } catch {
-            // Silently fail - will show placeholder
+    private func categoryColor(for category: POICategory) -> Color {
+        switch category {
+        case .restaurant, .cafe: return .orange
+        case .attraction, .museum: return .purple
+        case .park, .hiking, .scenic: return .green
+        case .historicSite: return .brown
+        case .waterfall, .lake, .beach: return .blue
+        case .hotel: return .indigo
+        case .evCharger: return .yellow
+        case .shopping: return .pink
+        case .entertainment: return .red
         }
     }
 
