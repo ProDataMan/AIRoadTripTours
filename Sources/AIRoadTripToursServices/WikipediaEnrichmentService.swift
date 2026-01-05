@@ -100,7 +100,7 @@ public actor WikipediaEnrichmentService {
         }
     }
 
-    private func fetchWikipediaArticle(pageID: Int) async throws -> WikipediaArticle {
+    private func fetchWikipediaArticle(pageID: Int) async throws -> InternalWikipediaArticle {
         let urlString = "https://en.wikipedia.org/w/api.php?action=query&pageids=\(pageID)&prop=extracts|info&exintro=1&explaintext=1&inprop=url&format=json"
 
         guard let url = URL(string: urlString) else {
@@ -114,7 +114,7 @@ public actor WikipediaEnrichmentService {
             throw EnrichmentError.articleNotFound
         }
 
-        return WikipediaArticle(
+        return InternalWikipediaArticle(
             pageID: pageID,
             title: page.title,
             extract: page.extract ?? "No summary available.",
@@ -124,7 +124,7 @@ public actor WikipediaEnrichmentService {
 
     // MARK: - Content Extraction
 
-    private func extractFacts(from article: WikipediaArticle) -> [String] {
+    private func extractFacts(from article: InternalWikipediaArticle) -> [String] {
         // Extract sentences that contain years, numbers, or superlatives
         let sentences = article.extract.components(separatedBy: ". ")
         let factPatterns = [
@@ -139,7 +139,7 @@ public actor WikipediaEnrichmentService {
         }.prefix(3).map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    private func extractVisitTips(from article: WikipediaArticle) -> [String] {
+    private func extractVisitTips(from article: InternalWikipediaArticle) -> [String] {
         // Look for sentences about visiting, hours, access
         let sentences = article.extract.components(separatedBy: ". ")
         let tipPatterns = ["visit", "open", "hour", "access", "parking", "admission"]
@@ -151,7 +151,7 @@ public actor WikipediaEnrichmentService {
         }.prefix(2).map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    private func extractStories(from article: WikipediaArticle) -> [String] {
+    private func extractStories(from article: InternalWikipediaArticle) -> [String] {
         // Extract narrative-style sentences
         let sentences = article.extract.components(separatedBy: ". ")
 
@@ -202,7 +202,7 @@ private struct WikipediaPage: Codable {
     let fullurl: String?
 }
 
-private struct WikipediaArticle {
+private struct InternalWikipediaArticle {
     let pageID: Int
     let title: String
     let extract: String

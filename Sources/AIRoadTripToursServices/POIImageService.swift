@@ -35,17 +35,17 @@ public actor POIImageService {
         // Check disk cache next (persistent across app sessions)
         if let diskCache = diskCache, await diskCache.exists(for: poi.id, imageIndex: 0) {
             print("💾 Found cached images on disk for \(poi.name)")
-            // For now, just mark that we have cached data - actual image loading
-            // happens when displaying via cached URL
-            // Return placeholder POIImage with cached URL
-            let cachedImage = POIImage(
-                url: "disk-cache://\(poi.id.uuidString)_0.jpg",
-                thumbnailURL: nil,
-                caption: nil,
-                attribution: "Cached",
-                source: "disk-cache"
-            )
-            return [cachedImage]
+            // Get the actual file URL for the cached image
+            if let cachedFileURL = await diskCache.fileURL(for: poi.id, imageIndex: 0) {
+                let cachedImage = POIImage(
+                    url: cachedFileURL.path,  // Use file path that can be loaded
+                    thumbnailURL: nil,
+                    caption: nil,
+                    attribution: "Cached",
+                    source: "disk-cache"
+                )
+                return [cachedImage]
+            }
         }
 
         print("🌐 No cache found for \(poi.name), fetching from network...")

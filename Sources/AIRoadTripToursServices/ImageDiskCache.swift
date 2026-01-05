@@ -88,6 +88,35 @@ public actor ImageDiskCache {
         return retrieve(for: poiId, imageIndex: imageIndex) != nil
     }
 
+    /// Returns the file URL for a cached image if it exists and is not expired.
+    /// - Parameters:
+    ///   - poiId: The POI's unique identifier
+    ///   - imageIndex: Index of the image
+    /// - Returns: File URL if cached image exists, nil otherwise
+    public func fileURL(for poiId: UUID, imageIndex: Int = 0) -> URL? {
+        let fileURL = cacheFileURL(for: poiId, imageIndex: imageIndex)
+
+        guard fileManager.fileExists(atPath: fileURL.path) else {
+            return nil
+        }
+
+        // Check if file is expired
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: fileURL.path)
+            if let creationDate = attributes[.creationDate] as? Date {
+                let age = Date().timeIntervalSince(creationDate)
+                if age > maxCacheAge {
+                    try? fileManager.removeItem(at: fileURL)
+                    return nil
+                }
+            }
+
+            return fileURL
+        } catch {
+            return nil
+        }
+    }
+
     /// Clears all cached images.
     public func clearAll() throws {
         let contents = try fileManager.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: nil)

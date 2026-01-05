@@ -54,5 +54,50 @@ public struct ServiceConfiguration {
         let key = yelpAPIKey
         return !key.isEmpty && key != "YOUR_YELP_API_KEY_HERE"
     }
+
+    /// OpenWeatherMap API key for weather data (FREE - 1,000 calls/day)
+    /// To obtain an API key:
+    /// 1. Go to https://home.openweathermap.org/users/sign_up
+    /// 2. Create account and verify email
+    /// 3. Go to API Keys section
+    /// 4. Copy your API key
+    /// 5. Add to .env file: OPENWEATHERMAP_API_KEY=your-key-here
+    public static var openWeatherMapAPIKey: String {
+        // Try environment variable (set from .env file or system)
+        if let envKey = ProcessInfo.processInfo.environment["OPENWEATHERMAP_API_KEY"], !envKey.isEmpty {
+            return envKey
+        }
+
+        // No key found
+        return "YOUR_OPENWEATHERMAP_API_KEY_HERE"
+    }
+
+    /// Check if OpenWeatherMap API is configured
+    public static var isOpenWeatherMapConfigured: Bool {
+        let key = openWeatherMapAPIKey
+        return !key.isEmpty && key != "YOUR_OPENWEATHERMAP_API_KEY_HERE"
+    }
+
+    /// News API key for recent news articles (FREE - 100 calls/day)
+    /// To obtain an API key:
+    /// 1. Go to https://newsapi.org/register
+    /// 2. Create account
+    /// 3. Copy your API key from dashboard
+    /// 4. Add to .env file: NEWS_API_KEY=your-key-here
+    public static var newsAPIKey: String {
+        // Try environment variable (set from .env file or system)
+        if let envKey = ProcessInfo.processInfo.environment["NEWS_API_KEY"], !envKey.isEmpty {
+            return envKey
+        }
+
+        // No key found
+        return "YOUR_NEWS_API_KEY_HERE"
+    }
+
+    /// Check if News API is configured
+    public static var isNewsAPIConfigured: Bool {
+        let key = newsAPIKey
+        return !key.isEmpty && key != "YOUR_NEWS_API_KEY_HERE"
+    }
 }
 
