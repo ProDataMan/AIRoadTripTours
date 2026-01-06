@@ -53,7 +53,7 @@
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "GOOGLE_PLACES_API_KEY"
-            value = "AIzaSyC9-qFxkhMn-_gplJHFJFNDO4FQrnOMtjU"
+            value = "AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM"
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Road Trip Tours</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">Welcome to AI Road Trip Tours</string>
+    <string name="onboarding_description">Discover amazing places along your journey</string>
+    <string name="onboarding_get_started">Get Started</string>
+
+    <!-- Navigation -->
+    <string name="nav_discover">Discover</string>
+    <string name="nav_tour">Tour</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- POI Categories -->
+    <string name="category_restaurant">Restaurant</string>
+    <string name="category_cafe">Cafe</string>
+    <string name="category_attraction">Attraction</string>
+    <string name="category_museum">Museum</string>
+    <string name="category_park">Park</string>
+    <string name="category_historic">Historic Site</string>
+    <string name="category_waterfall">Waterfall</string>
+    <string name="category_beach">Beach</string>
+    <string name="category_lake">Lake</string>
+    <string name="category_hiking">Hiking</string>
+    <string name="category_viewpoint">Scenic Viewpoint</string>
+    <string name="category_hotel">Hotel</string>
+    <string name="category_ev_charger">EV Charger</string>
+    <string name="category_shopping">Shopping</string>
+    <string name="category_entertainment">Entertainment</string>
+
+    <!-- Actions -->
+    <string name="action_start_tour">Start Tour</string>
+    <string name="action_pause_tour">Pause Tour</string>
+    <string name="action_resume_tour">Resume Tour</string>
+    <string name="action_end_tour">End Tour</string>
+    <string name="action_add_to_tour">Add to Tour</string>
+    <string name="action_remove_from_tour">Remove from Tour</string>
+
+    <!-- Permissions -->
+    <string name="permission_location_rationale">Location permission is required to discover nearby points of interest</string>
+
+    <!-- Errors -->
+    <string name="error_location_permission_denied">Location permission denied</string>
+    <string name="error_network_unavailable">Network unavailable</string>
+    <string name="error_loading_pois">Failed to load points of interest</string>
+
+    <!-- Content Description -->
+    <string name="content_desc_back">Back</string>
+    <string name="content_desc_profile">Profile</string>
+    <string name="content_desc_my_location">My Location</string>
+</resources>
