@@ -29,6 +29,8 @@ class POIRepositoryTest {
     private lateinit var placesApi: GooglePlacesApi
     private lateinit var poiDao: POIDao
     private lateinit var memoryCache: MemoryCache
+    private lateinit var enrichPOIDescriptionUseCase: com.airoadtrip.domain.usecase.EnrichPOIDescriptionUseCase
+    private lateinit var fetchWikipediaCommonsImagesUseCase: com.airoadtrip.data.usecase.FetchWikipediaCommonsImagesUseCase
 
     private val testLocation = Location(latitude = 37.7749, longitude = -122.4194)
     private val testPOI = POI(
@@ -49,6 +51,8 @@ class POIRepositoryTest {
         placesApi = mockk()
         poiDao = mockk()
         memoryCache = mockk(relaxed = true)
+        enrichPOIDescriptionUseCase = mockk(relaxed = true)
+        fetchWikipediaCommonsImagesUseCase = mockk(relaxed = true)
 
         repository = POIRepositoryImpl(
             wikipediaApi = wikipediaApi,
@@ -56,7 +60,9 @@ class POIRepositoryTest {
             newsApi = newsApi,
             placesApi = placesApi,
             poiDao = poiDao,
-            memoryCache = memoryCache
+            memoryCache = memoryCache,
+            enrichPOIDescriptionUseCase = enrichPOIDescriptionUseCase,
+            fetchWikipediaCommonsImagesUseCase = fetchWikipediaCommonsImagesUseCase
         )
     }
 
