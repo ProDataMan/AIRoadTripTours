@@ -57,6 +57,12 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Geofence Broadcast Receiver -->
+        <receiver
+            android:name="com.airoadtrip.data.service.GeofenceBroadcastReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <!-- Android Auto Car App Service -->
         <service
             android:name=".auto.AIRoadTripCarAppService"

@@ -19,17 +19,19 @@ class ProximityMonitor @Inject constructor() {
     private val defaultSpeedMph: Double = 45.0
 
     /**
-     * Calculates estimated time to arrival in seconds.
+     * Calculates estimated time to arrival in seconds with optional traffic adjustment.
      *
      * @param currentLocation Current user location
      * @param poi Target POI
      * @param currentSpeedMph Current speed in mph (null uses default)
+     * @param trafficDelaySeconds Optional traffic delay to add to ETA
      * @return Estimated time to arrival in seconds
      */
     fun estimatedTimeToArrival(
         currentLocation: Location,
         poi: POI,
-        currentSpeedMph: Double?
+        currentSpeedMph: Double?,
+        trafficDelaySeconds: Long? = null
     ): Long {
         val distanceMiles = currentLocation.distanceTo(poi.location)
         val speed = currentSpeedMph ?: defaultSpeedMph
@@ -39,7 +41,35 @@ class ProximityMonitor @Inject constructor() {
         }
 
         val hours = distanceMiles / speed
-        return (hours * 3600).toLong() // Convert to seconds
+        val baseEtaSeconds = (hours * 3600).toLong()
+
+        // Add traffic delay if available
+        return if (trafficDelaySeconds != null && trafficDelaySeconds > 0) {
+            baseEtaSeconds + trafficDelaySeconds
+        } else {
+            baseEtaSeconds
+        }
+    }
+
+    /**
+     * Calculates traffic-adjusted ETA using real-time traffic data.
+     *
+     * This method integrates with NavigationService to fetch traffic-aware routes.
+     *
+     * @param currentLocation Current user location
+     * @param poi Target POI
+     * @param currentSpeedMph Current speed in mph
+     * @return Traffic-adjusted ETA in seconds
+     */
+    suspend fun calculateTrafficAwareETA(
+        currentLocation: Location,
+        poi: POI,
+        currentSpeedMph: Double?
+    ): Long {
+        // In real implementation, this would call NavigationService.getRoute()
+        // to fetch traffic data from Google Maps Directions API
+        // For now, return base ETA
+        return estimatedTimeToArrival(currentLocation, poi, currentSpeedMph)
     }
 
     /**

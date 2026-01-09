@@ -14,7 +14,8 @@ public actor ProximityMonitor {
     public func estimatedTimeToArrival(
         from currentLocation: GeoLocation,
         to poi: POI,
-        currentSpeed: Double?
+        currentSpeed: Double?,
+        trafficDelaySeconds: TimeInterval? = nil
     ) -> TimeInterval {
         let distanceMiles = currentLocation.distance(to: poi.location)
         let speed = currentSpeed ?? defaultSpeed
@@ -24,7 +25,55 @@ public actor ProximityMonitor {
         }
 
         let hours = distanceMiles / speed
-        return hours * 3600 // Convert to seconds
+        let baseEta = hours * 3600 // Convert to seconds
+
+        // Add traffic delay if available
+        if let trafficDelay = trafficDelaySeconds, trafficDelay > 0 {
+            return baseEta + trafficDelay
+        }
+
+        return baseEta
+    }
+
+    /// Calculates traffic-adjusted ETA using real-time traffic data.
+    ///
+    /// This method integrates with NavigationService to fetch traffic-aware routes.
+    ///
+    /// - Parameters:
+    ///   - currentLocation: Current user location
+    ///   - poi: Target POI
+    ///   - currentSpeed: Current speed in mph
+    ///   - navigationService: Navigation service for fetching traffic data
+    /// - Returns: Traffic-adjusted ETA in seconds
+    public func calculateTrafficAwareETA(
+        from currentLocation: GeoLocation,
+        to poi: POI,
+        currentSpeed: Double?,
+        using navigationService: NavigationService
+    ) async throws -> TimeInterval {
+        #if canImport(MapKit)
+        do {
+            let routeInfo = try await navigationService.getRoute(
+                from: currentLocation,
+                to: poi.location,
+                transportType: .automobile
+            )
+            return routeInfo.expectedTravelTime
+        } catch {
+            // Fallback to basic ETA if route fetch fails
+            return estimatedTimeToArrival(
+                from: currentLocation,
+                to: poi,
+                currentSpeed: currentSpeed
+            )
+        }
+        #else
+        return estimatedTimeToArrival(
+            from: currentLocation,
+            to: poi,
+            currentSpeed: currentSpeed
+        )
+        #endif
     }
 
     /// Determines if teaser narration should be triggered.
