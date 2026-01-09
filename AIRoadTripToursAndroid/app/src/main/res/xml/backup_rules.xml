@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- TODO: Add backup rules here. -->
+    <!--
+    Use <include> and <exclude> tags to specify what files should be backed up.
+    The following example backs up all shared preferences.
+    -->
+    <include domain="sharedpref" path="."/>
+
+    <!--
+    The following example excludes a file that contains device-specific information
+    from being backed up.
+    -->
+    <exclude domain="sharedpref" path="device.xml"/>
+</full-backup-content>

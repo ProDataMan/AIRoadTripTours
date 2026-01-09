@@ -186,6 +186,7 @@ public struct POI: PointOfInterest, Hashable {
     public let id: UUID
     public let name: String
     public let description: String?
+    public let fullDescription: String? // AI-generated detailed description
     public let category: POICategory
     public let location: GeoLocation
     public let contact: POIContact?
@@ -195,11 +196,14 @@ public struct POI: PointOfInterest, Hashable {
     public let tags: Set<String>
     public let createdAt: Date
     public let updatedAt: Date
+    public let distance: Double? // Distance from user's current location in miles
+    public let images: [String] // Array of image URLs
 
     public init(
         id: UUID = UUID(),
         name: String,
         description: String? = nil,
+        fullDescription: String? = nil,
         category: POICategory,
         location: GeoLocation,
         contact: POIContact? = nil,
@@ -208,11 +212,14 @@ public struct POI: PointOfInterest, Hashable {
         source: POISource = .curated,
         tags: Set<String> = [],
         createdAt: Date = Date(),
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        distance: Double? = nil,
+        images: [String] = []
     ) {
         self.id = id
         self.name = name
         self.description = description
+        self.fullDescription = fullDescription
         self.category = category
         self.location = location
         self.contact = contact
@@ -222,6 +229,8 @@ public struct POI: PointOfInterest, Hashable {
         self.tags = tags
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.distance = distance
+        self.images = images
     }
 
     /// Checks if this POI matches user interests.

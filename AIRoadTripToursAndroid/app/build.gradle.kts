@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.airoadtrip"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
@@ -26,6 +26,7 @@ android {
         buildConfigField("String", "YELP_API_KEY", "\"${project.findProperty("YELP_API_KEY") ?: ""}\"")
         buildConfigField("String", "OPENWEATHERMAP_API_KEY", "\"${project.findProperty("OPENWEATHERMAP_API_KEY") ?: ""}\"")
         buildConfigField("String", "NEWS_API_KEY", "\"${project.findProperty("NEWS_API_KEY") ?: ""}\"")
+        buildConfigField("String", "OPENAI_API_KEY", "\"${project.findProperty("OPENAI_API_KEY") ?: ""}\"")
 
         manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = project.findProperty("GOOGLE_PLACES_API_KEY") ?: ""
     }
@@ -87,6 +88,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Material Components
+    implementation("com.google.android.material:material:1.13.0")
+
     // Compose Navigation
     implementation("androidx.navigation:navigation-compose:2.7.5")
     implementation("androidx.hilt:hilt-navigation-compose:1.1.0")
@@ -112,6 +116,16 @@ dependencies {
 
     // Splash Screen
     implementation("androidx.core:core-splashscreen:1.0.1")
+
+    // Media3 ExoPlayer for video playback
+    implementation("androidx.media3:media3-exoplayer:1.2.0")
+    implementation("androidx.media3:media3-ui:1.2.0")
+    implementation("androidx.media3:media3-common:1.2.0")
+
+    // Android Auto
+    implementation("androidx.car.app:app:1.4.0")
+    implementation("androidx.car.app:app-automotive:1.4.0")
+    implementation("androidx.media:media:1.7.0")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

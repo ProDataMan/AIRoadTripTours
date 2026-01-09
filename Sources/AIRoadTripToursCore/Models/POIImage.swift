@@ -1,7 +1,7 @@
 import Foundation
 
 /// Image associated with a POI.
-public struct POIImage: Codable, Sendable, Identifiable {
+public struct POIImage: Codable, Sendable, Identifiable, Hashable {
     public let id: UUID
     public let url: String
     public let thumbnailURL: String?

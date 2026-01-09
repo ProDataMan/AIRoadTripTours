@@ -16,6 +16,10 @@ data class Tour(
     @Json(name = "totalDistance") val totalDistance: Double? = null, // miles
     @Json(name = "estimatedDuration") val estimatedDuration: Int? = null // minutes
 ) {
+    // Computed properties for alternate naming
+    val totalDistanceMiles: Double? get() = totalDistance
+    val estimatedDurationMinutes: Int? get() = estimatedDuration
+
     /**
      * Returns the number of POIs in the tour.
      */

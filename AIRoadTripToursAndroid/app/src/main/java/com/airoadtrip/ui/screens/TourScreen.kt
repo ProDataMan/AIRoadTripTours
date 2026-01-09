@@ -1,53 +1,370 @@
 package com.airoadtrip.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.airoadtrip.domain.model.PlaybackState
+import com.airoadtrip.ui.viewmodel.TourViewModel
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TourScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    viewModel: TourViewModel = hiltViewModel()
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showStopDialog by remember { mutableStateOf(false) }
+
+    // Show stop confirmation dialog
+    if (showStopDialog) {
+        StopTourDialog(
+            onConfirm = {
+                viewModel.stopTour()
+                onBack()
+            },
+            onDismiss = { showStopDialog = false }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Active Tour") },
+                title = { Text(uiState.tourName ?: "Active Tour") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    IconButton(onClick = { showStopDialog = true }) {
+                        Icon(Icons.Default.Close, contentDescription = "Stop Tour")
                     }
+                },
+                actions = {
+                    // Tour info
+                    Text(
+                        text = "${uiState.currentSessionIndex + 1}/${uiState.sessions.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(end = 16.dp)
+                    )
                 }
             )
+        },
+        bottomBar = {
+            if (uiState.isTourActive) {
+                TourControlsBottomBar(
+                    uiState = uiState,
+                    onPause = { viewModel.pauseTour() },
+                    onResume = { viewModel.resumeTour() },
+                    onSkip = { viewModel.skipNarration() },
+                    onWantsMore = { viewModel.setUserWantsMore(it) }
+                )
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
         ) {
-            Text(
-                text = "Tour in Progress",
-                style = MaterialTheme.typography.headlineMedium
-            )
+            // Map
+            Box(modifier = Modifier.weight(1f)) {
+                TourMapView(
+                    currentLocation = uiState.currentLocation,
+                    sessions = uiState.sessions,
+                    currentSessionIndex = uiState.currentSessionIndex
+                )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                // Location error overlay
+                if (uiState.locationError != null) {
+                    Card(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Text(
+                            text = uiState.locationError!!,
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
 
-            Text("Map and narration controls will appear here")
+            // Session info card
+            uiState.currentSession?.let { session ->
+                SessionInfoCard(
+                    session = session,
+                    speed = uiState.formattedSpeed(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Button(onClick = { /* Pause tour */ }) {
-                Text("Pause Tour")
+            // Narration card
+            uiState.currentNarration?.let { narration ->
+                NarrationCard(
+                    narration = narration,
+                    isPlaying = uiState.isPlaying,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
+}
+
+@Composable
+private fun TourMapView(
+    currentLocation: com.airoadtrip.core.models.Location?,
+    sessions: List<com.airoadtrip.domain.model.NarrationSession>,
+    currentSessionIndex: Int
+) {
+    val cameraPositionState = rememberCameraPositionState {
+        currentLocation?.let {
+            position = CameraPosition.fromLatLngZoom(
+                LatLng(it.latitude, it.longitude),
+                14f
+            )
+        }
+    }
+
+    // Update camera when location changes
+    LaunchedEffect(currentLocation) {
+        currentLocation?.let {
+            cameraPositionState.position = CameraPosition.fromLatLngZoom(
+                LatLng(it.latitude, it.longitude),
+                14f
+            )
+        }
+    }
+
+    GoogleMap(
+        modifier = Modifier.fillMaxSize(),
+        cameraPositionState = cameraPositionState,
+        properties = MapProperties(
+            isMyLocationEnabled = currentLocation != null
+        ),
+        uiSettings = MapUiSettings(
+            myLocationButtonEnabled = true,
+            zoomControlsEnabled = false,
+            compassEnabled = true
+        )
+    ) {
+        // TODO: Implement Google Maps markers
+        // Current location marker and POI markers require Google Maps SDK
+    }
+}
+
+@Composable
+private fun SessionInfoCard(
+    session: com.airoadtrip.domain.model.NarrationSession,
+    speed: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.padding(16.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "POI: ${session.poiId}",  // TODO: Fetch POI name from repository
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "Distance",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "-- mi",  // TODO: Calculate distance
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+
+                Column {
+                    Text(
+                        text = "ETA",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "-- min",  // TODO: Calculate ETA
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+
+                Column {
+                    Text(
+                        text = "Speed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = speed,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NarrationCard(
+    narration: com.airoadtrip.domain.model.Narration,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+
+            Spacer(modifier = Modifier.width(16.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Now Playing",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = narration.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TourControlsBottomBar(
+    uiState: com.airoadtrip.ui.viewmodel.TourUiState,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onSkip: () -> Unit,
+    onWantsMore: (Boolean) -> Unit
+) {
+    Surface(
+        tonalElevation = 3.dp,
+        shadowElevation = 8.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Progress indicator
+            LinearProgressIndicator(
+                progress = uiState.progressPercentage / 100f,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Pause/Resume button
+                FilledIconButton(
+                    onClick = { if (uiState.isPaused) onResume() else onPause() },
+                    shape = CircleShape,
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        imageVector = if (uiState.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = if (uiState.isPaused) "Resume" else "Pause"
+                    )
+                }
+
+                // Skip button
+                OutlinedIconButton(
+                    onClick = onSkip,
+                    shape = CircleShape,
+                    modifier = Modifier.size(48.dp),
+                    enabled = uiState.currentNarration != null
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SkipNext,
+                        contentDescription = "Skip"
+                    )
+                }
+
+                // Want more button (contextual)
+                // TODO: Implement want more feature when teaser functionality is added
+                /*
+                if (uiState.currentNarration?.teaserPlayed == true &&
+                    uiState.currentNarration?.userWantsMore == false
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onWantsMore(false) }) {
+                            Text("No Thanks")
+                        }
+                        Button(onClick = { onWantsMore(true) }) {
+                            Text("Tell Me More")
+                        }
+                    }
+                }
+                */
+            }
+        }
+    }
+}
+
+@Composable
+private fun StopTourDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Stop Tour?") },
+        text = { Text("Are you sure you want to stop the current tour? Your progress will be lost.") },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error
+                )
+            ) {
+                Text("Stop Tour")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Continue Tour")
+            }
+        }
+    )
 }

@@ -16,7 +16,10 @@ data class POI(
     @Json(name = "description") val description: String? = null,
     @Json(name = "tags") val tags: List<String> = emptyList(),
     @Json(name = "distance") val distance: Double? = null, // miles from user
-    @Json(name = "enrichmentData") val enrichmentData: Map<String, Any>? = null
+    @Json(name = "enrichmentData") val enrichmentData: Map<String, Any>? = null,
+    @Json(name = "images") val images: List<String> = emptyList(),
+    @Json(name = "fullDescription") val fullDescription: String? = null,
+    @Json(name = "wikipediaUrl") val wikipediaUrl: String? = null
 ) {
     /**
      * Returns a display-friendly distance string.

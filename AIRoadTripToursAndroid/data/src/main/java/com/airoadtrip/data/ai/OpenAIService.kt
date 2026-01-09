@@ -1,0 +1,283 @@
+package com.airoadtrip.data.ai
+
+import com.aallam.openai.api.chat.ChatCompletion
+import com.aallam.openai.api.chat.ChatCompletionRequest
+import com.aallam.openai.api.chat.ChatMessage
+import com.aallam.openai.api.chat.ChatRole
+import com.aallam.openai.api.model.ModelId
+import com.aallam.openai.client.OpenAI
+import com.airoadtrip.core.models.POI
+import com.airoadtrip.core.utils.Result
+import com.airoadtrip.domain.repository.AIContext
+import com.airoadtrip.domain.repository.AIService
+import com.airoadtrip.domain.repository.AIStyle
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * OpenAI implementation of AIService.
+ *
+ * Uses GPT-4 for generating high-quality, contextual narrations
+ * for road trip tours and points of interest.
+ */
+@Singleton
+class OpenAIService @Inject constructor(
+    private val openAI: OpenAI
+) : AIService {
+
+    override suspend fun generatePOIDescription(poi: POI): Result<String> {
+        return try {
+            val prompt = buildPOIDescriptionPrompt(poi)
+            val description = generateCompletion(prompt)
+            Result.success(description)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI description: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOINarration(
+        poi: POI,
+        context: AIContext,
+        style: AIStyle
+    ): Result<String> {
+        return try {
+            val prompt = buildPOINarrationPrompt(poi, context, style)
+            val narration = generateCompletion(prompt)
+            Result.success(narration)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI narration: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generateTourIntroduction(
+        tourName: String?,
+        pois: List<POI>,
+        userInterests: List<String>?
+    ): Result<String> {
+        return try {
+            val prompt = buildTourIntroductionPrompt(tourName, pois, userInterests)
+            val introduction = generateCompletion(prompt)
+            Result.success(introduction)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate tour introduction: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOITeaser(
+        poi: POI,
+        maxLength: Int
+    ): Result<String> {
+        return try {
+            val prompt = buildPOITeaserPrompt(poi, maxLength)
+            val teaser = generateCompletion(prompt)
+            Result.success(teaser)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI teaser: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOIFacts(
+        poi: POI,
+        count: Int
+    ): Result<List<String>> {
+        return try {
+            val prompt = buildPOIFactsPrompt(poi, count)
+            val factsText = generateCompletion(prompt)
+            val facts = factsText.split("\n")
+                .filter { it.isNotBlank() }
+                .map { it.trim().removePrefix("-").removePrefix("•").trim() }
+                .take(count)
+            Result.success(facts)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI facts: ${e.message}", e))
+        }
+    }
+
+    /**
+     * Builds a prompt for POI description generation.
+     */
+    private fun buildPOIDescriptionPrompt(poi: POI): String {
+        return buildString {
+            appendLine("Generate a concise 2-3 sentence description for this location that would be useful for tourists:")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            appendLine()
+            appendLine("Requirements:")
+            appendLine("- Focus on what makes this place notable or worth visiting")
+            appendLine("- Include historical significance, unique features, or key attractions")
+            appendLine("- Keep it informative but engaging")
+            appendLine("- 2-3 sentences maximum")
+            appendLine()
+            appendLine("Generate the description:")
+        }
+    }
+
+    /**
+     * Builds a prompt for POI narration generation.
+     */
+    private fun buildPOINarrationPrompt(
+        poi: POI,
+        context: AIContext,
+        style: AIStyle
+    ): String {
+        val styleDescription = when (style) {
+            AIStyle.EDUCATIONAL -> "educational and informative, focusing on historical facts and cultural significance"
+            AIStyle.ENTERTAINING -> "entertaining and engaging, with interesting stories and anecdotes"
+            AIStyle.BRIEF -> "brief and concise, highlighting only the most important details"
+            AIStyle.CONVERSATIONAL -> "conversational and friendly, as if talking to a friend"
+        }
+
+        return buildString {
+            appendLine("You are an engaging tour guide narrating a road trip. Generate a $styleDescription narration for this location.")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            poi.description?.let { appendLine("Description: $it") }
+            appendLine()
+
+            if (context.previousPOIs.isNotEmpty()) {
+                appendLine("Previous stops on this tour:")
+                context.previousPOIs.takeLast(2).forEach {
+                    appendLine("- ${it.name}")
+                }
+                appendLine()
+            }
+
+            context.userInterests?.let { interests ->
+                if (interests.isNotEmpty()) {
+                    appendLine("Focus on aspects related to: ${interests.joinToString(", ")}")
+                    appendLine()
+                }
+            }
+
+            context.distanceFromPrevious?.let { distance ->
+                appendLine("We've traveled %.1f miles to reach this location.".format(distance))
+                appendLine()
+            }
+
+            appendLine("Requirements:")
+            appendLine("- Speak in present tense as if you're at the location")
+            appendLine("- Keep the narration between 150-250 words")
+            appendLine("- Make it sound natural for audio playback")
+            appendLine("- Include 1-2 interesting facts or stories")
+            appendLine("- End with a smooth transition hint")
+            appendLine()
+            appendLine("Generate the narration:")
+        }
+    }
+
+    /**
+     * Builds a prompt for tour introduction generation.
+     */
+    private fun buildTourIntroductionPrompt(
+        tourName: String?,
+        pois: List<POI>,
+        userInterests: List<String>?
+    ): String {
+        return buildString {
+            appendLine("You are an enthusiastic tour guide starting a road trip adventure. Generate a welcoming introduction for this tour.")
+            appendLine()
+            tourName?.let { appendLine("Tour Name: $it") }
+            appendLine("Number of stops: ${pois.size}")
+            appendLine()
+            appendLine("Tour stops:")
+            pois.forEachIndexed { index, poi ->
+                appendLine("${index + 1}. ${poi.name} (${poi.category.displayName})")
+            }
+            appendLine()
+
+            userInterests?.let { interests ->
+                if (interests.isNotEmpty()) {
+                    appendLine("User interests: ${interests.joinToString(", ")}")
+                    appendLine()
+                }
+            }
+
+            appendLine("Requirements:")
+            appendLine("- Keep it brief (50-100 words)")
+            appendLine("- Sound enthusiastic and welcoming")
+            appendLine("- Mention the highlights of the tour")
+            appendLine("- Create excitement for what's ahead")
+            appendLine()
+            appendLine("Generate the introduction:")
+        }
+    }
+
+    /**
+     * Builds a prompt for POI teaser generation.
+     */
+    private fun buildPOITeaserPrompt(
+        poi: POI,
+        maxLength: Int
+    ): String {
+        return buildString {
+            appendLine("Generate a brief, engaging teaser for this location to preview during tour introduction:")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            poi.description?.let { appendLine("Description: $it") }
+            appendLine()
+            appendLine("Requirements:")
+            appendLine("- Maximum $maxLength characters")
+            appendLine("- One sentence highlighting what makes it special")
+            appendLine("- Create curiosity and interest")
+            appendLine()
+            appendLine("Generate the teaser:")
+        }
+    }
+
+    /**
+     * Builds a prompt for POI facts generation.
+     */
+    private fun buildPOIFactsPrompt(
+        poi: POI,
+        count: Int
+    ): String {
+        return buildString {
+            appendLine("Generate $count interesting facts about this location:")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            poi.description?.let { appendLine("Description: $it") }
+            appendLine()
+            appendLine("Requirements:")
+            appendLine("- Each fact should be 1-2 sentences")
+            appendLine("- Focus on unique or lesser-known information")
+            appendLine("- Make them engaging and memorable")
+            appendLine("- Format as a simple list (one fact per line)")
+            appendLine()
+            appendLine("Generate the facts:")
+        }
+    }
+
+    /**
+     * Generates a completion using OpenAI API.
+     */
+    private suspend fun generateCompletion(prompt: String): String {
+        val request = ChatCompletionRequest(
+            model = ModelId("gpt-4"),
+            messages = listOf(
+                ChatMessage(
+                    role = ChatRole.System,
+                    content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
+                ),
+                ChatMessage(
+                    role = ChatRole.User,
+                    content = prompt
+                )
+            ),
+            temperature = 0.7,
+            maxTokens = 500
+        )
+
+        val completion: ChatCompletion = openAI.chatCompletion(request)
+        return completion.choices.firstOrNull()?.message?.content
+            ?: throw AIException("No completion generated")
+    }
+}
+
+/**
+ * Exception for AI service errors.
+ */
+class AIException(message: String, cause: Throwable? = null) : Exception(message, cause)

@@ -99,5 +99,51 @@ public struct ServiceConfiguration {
         let key = newsAPIKey
         return !key.isEmpty && key != "YOUR_NEWS_API_KEY_HERE"
     }
+
+    /// xAI (Grok) API key for AI narration generation
+    /// To obtain an API key:
+    /// 1. Go to https://console.x.ai
+    /// 2. Create account and add billing/credits
+    /// 3. Generate API key
+    /// 4. Add to .env file: XAI_API_KEY=your-key-here
+    /// Model: grok-4
+    /// Temperature: 0.8 (higher creativity for engaging narratives)
+    public static var xaiAPIKey: String {
+        // Try environment variable (set from .env file or system)
+        if let envKey = ProcessInfo.processInfo.environment["XAI_API_KEY"], !envKey.isEmpty {
+            return envKey
+        }
+
+        // No key found
+        return "YOUR_XAI_API_KEY_HERE"
+    }
+
+    /// Check if xAI API is configured
+    public static var isXAIConfigured: Bool {
+        let key = xaiAPIKey
+        return !key.isEmpty && key != "YOUR_XAI_API_KEY_HERE"
+    }
+
+    /// Google Cloud TTS API key for text-to-speech
+    /// To obtain an API key:
+    /// 1. Go to https://console.cloud.google.com/apis/credentials
+    /// 2. Enable Cloud Text-to-Speech API
+    /// 3. Create API key
+    /// 4. Add to .env file: GOOGLE_CLOUD_API_KEY=your-key-here
+    public static var googleCloudAPIKey: String {
+        // Try environment variable (set from .env file or system)
+        if let envKey = ProcessInfo.processInfo.environment["GOOGLE_CLOUD_API_KEY"], !envKey.isEmpty {
+            return envKey
+        }
+
+        // No key found
+        return "YOUR_GOOGLE_CLOUD_API_KEY_HERE"
+    }
+
+    /// Check if Google Cloud TTS API is configured
+    public static var isGoogleCloudConfigured: Bool {
+        let key = googleCloudAPIKey
+        return !key.isEmpty && key != "YOUR_GOOGLE_CLOUD_API_KEY_HERE"
+    }
 }
 

@@ -1,14 +1,19 @@
 import Foundation
 import AIRoadTripToursCore
 
-/// Generates compelling narrations using web-enriched POI data.
+/// Generates compelling narrations using AI (xAI Grok-4) and web-enriched POI data.
 @available(iOS 17.0, macOS 14.0, *)
 public actor EnrichedContentGenerator {
 
     private let enrichmentService: WikipediaEnrichmentService
+    private let xaiService: XAIService
 
-    public init(enrichmentService: WikipediaEnrichmentService = WikipediaEnrichmentService()) {
+    public init(
+        enrichmentService: WikipediaEnrichmentService = WikipediaEnrichmentService(),
+        xaiService: XAIService = XAIService()
+    ) {
         self.enrichmentService = enrichmentService
+        self.xaiService = xaiService
     }
 
     public func generateNarration(
@@ -17,7 +22,33 @@ public actor EnrichedContentGenerator {
         userInterests: Set<UserInterest>
     ) async throws -> Narration {
 
-        // Enrich POI with Wikipedia data
+        // Try xAI first for high-quality AI-generated narration
+        if ServiceConfiguration.isXAIConfigured {
+            do {
+                let content = try await xaiService.generatePOINarration(
+                    for: poi,
+                    previousPOIs: [],
+                    userInterests: userInterests,
+                    distanceFromPrevious: nil
+                )
+
+                print("✅ xAI generated narration for \(poi.name)")
+
+                return Narration(
+                    id: UUID(),
+                    poiId: poi.id,
+                    poiName: poi.name,
+                    title: "Discovering \(poi.name)",
+                    content: content,
+                    durationSeconds: targetDurationSeconds,
+                    source: "xAI Grok-4"
+                )
+            } catch {
+                print("⚠️ xAI failed for \(poi.name): \(error.localizedDescription). Falling back to Wikipedia.")
+            }
+        }
+
+        // Fallback: Enrich POI with Wikipedia data
         let enrichment = try await enrichmentService.enrichPOI(poi)
 
         // Build engaging narration content
@@ -35,15 +66,36 @@ public actor EnrichedContentGenerator {
             title: "Discovering \(poi.name)",
             content: content,
             durationSeconds: targetDurationSeconds,
-            source: "Wikipedia + AI"
+            source: "Wikipedia"
         )
     }
 
     /// Generate a brief 30-second "teaser" narration for passive discovery mode.
     public func generateTeaserNarration(for enrichedPOI: EnrichedPOI) async -> Narration {
         let poi = enrichedPOI.poi
-        let enrichment = enrichedPOI.enrichment
 
+        // Try xAI first for high-quality teaser
+        if ServiceConfiguration.isXAIConfigured {
+            do {
+                let content = try await xaiService.generatePOITeaser(for: poi, maxLength: 200)
+                print("✅ xAI generated teaser for \(poi.name)")
+
+                return Narration(
+                    id: UUID(),
+                    poiId: poi.id,
+                    poiName: poi.name,
+                    title: "Teaser: \(poi.name)",
+                    content: "\(poi.name). \(content)",
+                    durationSeconds: 30.0,
+                    source: "xAI Grok-4"
+                )
+            } catch {
+                print("⚠️ xAI teaser failed for \(poi.name): \(error.localizedDescription). Using Wikipedia fallback.")
+            }
+        }
+
+        // Fallback: Use Wikipedia enrichment
+        let enrichment = enrichedPOI.enrichment
         var content = "Coming up on your route: \(poi.name). "
 
         // Add most interesting fact
@@ -64,15 +116,41 @@ public actor EnrichedContentGenerator {
             title: "Teaser: \(poi.name)",
             content: content,
             durationSeconds: 30.0,
-            source: "Wikipedia + AI"
+            source: "Wikipedia"
         )
     }
 
     /// Generate a comprehensive narration with all available enriched data.
     public func generateDetailedNarration(for enrichedPOI: EnrichedPOI) async -> Narration {
         let poi = enrichedPOI.poi
-        let enrichment = enrichedPOI.enrichment
 
+        // Try xAI first for high-quality detailed narration
+        if ServiceConfiguration.isXAIConfigured {
+            do {
+                let content = try await xaiService.generatePOINarration(
+                    for: poi,
+                    previousPOIs: [],
+                    userInterests: [],
+                    distanceFromPrevious: nil
+                )
+                print("✅ xAI generated detailed narration for \(poi.name)")
+
+                return Narration(
+                    id: UUID(),
+                    poiId: poi.id,
+                    poiName: poi.name,
+                    title: "Deep Dive: \(poi.name)",
+                    content: content,
+                    durationSeconds: 120.0,
+                    source: "xAI Grok-4"
+                )
+            } catch {
+                print("⚠️ xAI detailed narration failed for \(poi.name): \(error.localizedDescription). Using Wikipedia fallback.")
+            }
+        }
+
+        // Fallback: Use Wikipedia enrichment
+        let enrichment = enrichedPOI.enrichment
         let content = buildDetailedNarration(
             poi: poi,
             enrichment: enrichment,
@@ -87,7 +165,7 @@ public actor EnrichedContentGenerator {
             title: "Deep Dive: \(poi.name)",
             content: content,
             durationSeconds: 120.0,
-            source: "Wikipedia + AI"
+            source: "Wikipedia"
         )
     }
 

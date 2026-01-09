@@ -12,6 +12,17 @@ android {
     defaultConfig {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // BuildConfig fields for API keys
+        buildConfigField("String", "OPENAI_API_KEY", "\"${project.findProperty("OPENAI_API_KEY") ?: ""}\"")
+        buildConfigField("String", "XAI_API_KEY", "\"${project.findProperty("XAI_API_KEY") ?: ""}\"")
+        buildConfigField("String", "GOOGLE_CLOUD_API_KEY", "\"${project.findProperty("GOOGLE_CLOUD_API_KEY") ?: ""}\"")
+        buildConfigField("String", "YELP_API_KEY", "\"${project.findProperty("YELP_API_KEY") ?: ""}\"")
+        buildConfigField("String", "GOOGLE_PLACES_API_KEY", "\"${project.findProperty("GOOGLE_PLACES_API_KEY") ?: ""}\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -37,9 +48,7 @@ android {
 dependencies {
     // Modules
     implementation(project(":core"))
-
-    // Core Android
-    implementation("androidx.core:core-ktx:1.12.0")
+    implementation(project(":domain"))
 
     // Hilt
     implementation("com.google.dagger:hilt-android:2.48")
@@ -70,6 +79,13 @@ dependencies {
 
     // Coil for image caching
     implementation("io.coil-kt:coil:2.5.0")
+
+    // Google Play Services Location for GPS
+    implementation("com.google.android.gms:play-services-location:21.0.1")
+
+    // OpenAI API for AI narration generation
+    implementation("com.aallam.openai:openai-client:3.6.2")
+    implementation("io.ktor:ktor-client-android:2.3.7")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

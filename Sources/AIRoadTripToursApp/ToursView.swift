@@ -302,14 +302,50 @@ struct CreateTourSheet: View {
                     Text("\(selectedPOIs.count) POIs selected")
                         .foregroundStyle(.secondary)
 
-                    ForEach(selectedPOIs) { poi in
-                        HStack {
-                            Text(poi.name)
-                            Spacer()
-                            Text(poi.category.rawValue)
+                    ForEach(Array(selectedPOIs.enumerated()), id: \.element.id) { index, poi in
+                        HStack(spacing: 12) {
+                            // Stop number
+                            Text("\(index + 1)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .fontWeight(.bold)
+                                .frame(width: 24, height: 24)
+                                .background(.blue)
+                                .foregroundStyle(.white)
+                                .clipShape(Circle())
+
+                            // POI image or placeholder
+                            if !poi.images.isEmpty, let firstImageUrl = poi.images.first {
+                                AsyncImage(url: URL(string: firstImageUrl)) { phase in
+                                    switch phase {
+                                    case .success(let image):
+                                        image
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fill)
+                                            .frame(width: 50, height: 50)
+                                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    case .failure, .empty:
+                                        categoryPlaceholder(for: poi.category)
+                                    @unknown default:
+                                        categoryPlaceholder(for: poi.category)
+                                    }
+                                }
+                                .frame(width: 50, height: 50)
+                            } else {
+                                categoryPlaceholder(for: poi.category)
+                            }
+
+                            // POI details
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(poi.name)
+                                    .font(.body)
+                                Text(poi.category.rawValue)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Spacer()
                         }
+                        .padding(.vertical, 4)
                     }
                 }
 
@@ -398,6 +434,38 @@ struct CreateTourSheet: View {
         let drivingTimeMinutes = Int((distance / 45.0) * 60.0) // 45 mph average
         let stopTimeMinutes = selectedPOIs.count * 15 // 15 min per stop
         return drivingTimeMinutes + stopTimeMinutes
+    }
+
+    private func categoryPlaceholder(for category: POICategory) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(.gray.opacity(0.2))
+                .frame(width: 50, height: 50)
+
+            Image(systemName: categoryIcon(category))
+                .font(.system(size: 20))
+                .foregroundStyle(.gray)
+        }
+    }
+
+    private func categoryIcon(_ category: POICategory) -> String {
+        switch category {
+        case .restaurant: return "fork.knife"
+        case .cafe: return "cup.and.saucer"
+        case .attraction: return "star.fill"
+        case .museum: return "building.columns"
+        case .park: return "tree"
+        case .shopping: return "bag"
+        case .scenic: return "eye"
+        case .historicSite: return "building"
+        case .hiking: return "figure.hiking"
+        case .waterfall: return "drop.fill"
+        case .beach: return "beach.umbrella"
+        case .lake: return "water.waves"
+        case .evCharger: return "bolt.car"
+        case .hotel: return "bed.double"
+        case .entertainment: return "theatermasks"
+        }
     }
 
     private func formatDuration(_ minutes: Int) -> String {

@@ -50,6 +50,15 @@ sealed class Result<out T> {
         return this
     }
 
+    inline fun <R> fold(
+        onSuccess: (T) -> R,
+        onFailure: (Exception) -> R
+    ): R = when (this) {
+        is Success -> onSuccess(data)
+        is Error -> onFailure(exception)
+        is Loading -> onFailure(IllegalStateException("Result is still loading"))
+    }
+
     companion object {
         fun <T> success(data: T): Result<T> = Success(data)
         fun error(exception: Exception, message: String? = null): Result<Nothing> = Error(exception, message)

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <!-- TODO: Add cloud backup rules here. -->
+        <!--
+        Use <include> and <exclude> tags to specify what files should be backed up.
+        The following example backs up all shared preferences except for the ones
+        specified by the excluded file name.               
+        -->
+        <include domain="sharedpref" path="."/>
+        <exclude domain="sharedpref" path="device.xml"/>
+    </cloud-backup>
+    <!--
+    <device-transfer>
+        ... 
+    </device-transfer>
+    -->
+</data-extraction-rules>

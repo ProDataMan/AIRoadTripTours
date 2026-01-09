@@ -1,0 +1,370 @@
+package com.airoadtrip.data.ai.xai
+
+import com.airoadtrip.core.models.POI
+import com.airoadtrip.core.utils.Result
+import com.airoadtrip.data.ai.AIException
+import com.airoadtrip.domain.repository.AIContext
+import com.airoadtrip.domain.repository.AIService
+import com.airoadtrip.domain.repository.AIStyle
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * xAI (Grok) implementation of AIService.
+ *
+ * Uses Grok-4 for generating high-quality, contextual narrations
+ * for road trip tours and points of interest.
+ *
+ * Current model: grok-4
+ * Temperature: 0.8 (higher creativity for engaging narratives)
+ */
+@Singleton
+class XAIService @Inject constructor(
+    private val api: XAIApi
+) : AIService {
+
+    override suspend fun generatePOIDescription(poi: POI): Result<String> {
+        return try {
+            val prompt = buildPOIDescriptionPrompt(poi)
+            val description = generateCompletion(prompt)
+            Result.success(description)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI description: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOINarration(
+        poi: POI,
+        context: AIContext,
+        style: AIStyle
+    ): Result<String> {
+        return try {
+            val prompt = buildPOINarrationPrompt(poi, context, style)
+            val narration = generateCompletion(prompt)
+            Result.success(narration)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI narration: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generateTourIntroduction(
+        tourName: String?,
+        pois: List<POI>,
+        userInterests: List<String>?
+    ): Result<String> {
+        return try {
+            val prompt = buildTourIntroductionPrompt(tourName, pois, userInterests)
+            val introduction = generateCompletion(prompt)
+            Result.success(introduction)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate tour introduction: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOITeaser(
+        poi: POI,
+        maxLength: Int
+    ): Result<String> {
+        return try {
+            val prompt = buildPOITeaserPrompt(poi, maxLength)
+            val teaser = generateCompletion(prompt)
+            Result.success(teaser)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI teaser: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOIFacts(
+        poi: POI,
+        count: Int
+    ): Result<List<String>> {
+        return try {
+            val prompt = buildPOIFactsPrompt(poi, count)
+            val factsText = generateCompletion(prompt)
+            val facts = factsText.split("\n")
+                .filter { it.isNotBlank() }
+                .map { it.trim().removePrefix("-").removePrefix("•").trim() }
+                .take(count)
+            Result.success(facts)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI facts: ${e.message}", e))
+        }
+    }
+
+    /**
+     * Builds a prompt for POI description generation.
+     */
+    private fun buildPOIDescriptionPrompt(poi: POI): String {
+        return buildString {
+            appendLine("Generate a concise 2-3 sentence description for this location that would be useful for tourists:")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            appendLine()
+            appendLine("Requirements:")
+            appendLine("- Focus on what makes this place notable or worth visiting")
+            appendLine("- Include historical significance, unique features, or key attractions")
+            appendLine("- Keep it informative but engaging")
+            appendLine("- 2-3 sentences maximum")
+            appendLine()
+            appendLine("Generate the description:")
+        }
+    }
+
+    /**
+     * Builds a prompt for POI narration generation.
+     */
+    private fun buildPOINarrationPrompt(
+        poi: POI,
+        context: AIContext,
+        style: AIStyle
+    ): String {
+        val styleDescription = when (style) {
+            AIStyle.EDUCATIONAL -> "educational and informative, focusing on historical facts and cultural significance"
+            AIStyle.ENTERTAINING -> "entertaining and engaging, with interesting stories and anecdotes"
+            AIStyle.BRIEF -> "brief and concise, highlighting only the most important details"
+            AIStyle.CONVERSATIONAL -> "conversational and friendly, as if talking to a friend"
+        }
+
+        return buildString {
+            appendLine("You are an engaging tour guide narrating a road trip. Generate a $styleDescription narration for this location.")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            poi.description?.let { appendLine("Description: $it") }
+            appendLine()
+
+            if (context.previousPOIs.isNotEmpty()) {
+                appendLine("Previous stops on this tour:")
+                context.previousPOIs.takeLast(2).forEach {
+                    appendLine("- ${it.name}")
+                }
+                appendLine()
+            }
+
+            context.userInterests?.let { interests ->
+                if (interests.isNotEmpty()) {
+                    appendLine("Focus on aspects related to: ${interests.joinToString(", ")}")
+                    appendLine()
+                }
+            }
+
+            context.distanceFromPrevious?.let { distance ->
+                appendLine("We've traveled %.1f miles to reach this location.".format(distance))
+                appendLine()
+            }
+
+            appendLine("Requirements:")
+            appendLine("- Speak in present tense as if you're at the location")
+            appendLine("- Keep the narration between 150-250 words")
+            appendLine("- Make it sound natural for audio playback")
+            appendLine("- Include 1-2 interesting facts or stories")
+            appendLine("- End with a smooth transition hint")
+            appendLine()
+            appendLine("Generate the narration:")
+        }
+    }
+
+    /**
+     * Builds a prompt for tour introduction generation.
+     */
+    private fun buildTourIntroductionPrompt(
+        tourName: String?,
+        pois: List<POI>,
+        userInterests: List<String>?
+    ): String {
+        return buildString {
+            appendLine("You are an enthusiastic tour guide starting a road trip adventure. Generate a welcoming introduction for this tour.")
+            appendLine()
+            tourName?.let { appendLine("Tour Name: $it") }
+            appendLine("Number of stops: ${pois.size}")
+            appendLine()
+            appendLine("Tour stops:")
+            pois.forEachIndexed { index, poi ->
+                appendLine("${index + 1}. ${poi.name} (${poi.category.displayName})")
+            }
+            appendLine()
+
+            userInterests?.let { interests ->
+                if (interests.isNotEmpty()) {
+                    appendLine("User interests: ${interests.joinToString(", ")}")
+                    appendLine()
+                }
+            }
+
+            appendLine("Requirements:")
+            appendLine("- Keep it brief (50-100 words)")
+            appendLine("- Sound enthusiastic and welcoming")
+            appendLine("- Mention the highlights of the tour")
+            appendLine("- Create excitement for what's ahead")
+            appendLine()
+            appendLine("Generate the introduction:")
+        }
+    }
+
+    /**
+     * Builds a prompt for POI teaser generation.
+     * Generates varied, entertaining introductions specific to each POI.
+     */
+    private fun buildPOITeaserPrompt(
+        poi: POI,
+        maxLength: Int
+    ): String {
+        // Generate category-specific intro hooks
+        val introHooks = when (poi.category.name.lowercase()) {
+            "museum", "art" -> listOf(
+                "Step into a world of",
+                "Discover the incredible story of",
+                "This treasure trove of history holds",
+                "Prepare to be amazed by"
+            )
+            "park", "nature" -> listOf(
+                "Nature lovers, get ready for",
+                "This stunning natural wonder features",
+                "Escape into the beauty of",
+                "You won't believe what nature created here"
+            )
+            "restaurant", "food" -> listOf(
+                "Foodies, this is your paradise",
+                "Taste the flavors that made",
+                "Your taste buds are about to experience",
+                "This culinary gem is famous for"
+            )
+            "historic_site", "monument" -> listOf(
+                "History comes alive at",
+                "Walk in the footsteps of",
+                "This legendary place witnessed",
+                "The fascinating history of"
+            )
+            "shopping" -> listOf(
+                "Shopaholics, prepare yourselves for",
+                "This retail destination is known for",
+                "Discover unique treasures at",
+                "You'll find something special at"
+            )
+            "entertainment", "theater" -> listOf(
+                "Entertainment awaits at",
+                "Get ready for an unforgettable experience at",
+                "This venue has hosted",
+                "Prepare to be entertained by"
+            )
+            else -> listOf(
+                "Here's something special:",
+                "You're going to love",
+                "Get ready to explore",
+                "This remarkable place offers"
+            )
+        }
+
+        val selectedHook = introHooks.random()
+
+        return buildString {
+            appendLine("You are an enthusiastic tour guide creating a 10-15 second audio preview for this specific location.")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            poi.description?.let { appendLine("Description: $it") }
+            appendLine()
+            appendLine("CRITICAL REQUIREMENTS:")
+            appendLine("- Start with: \"$selectedHook\"")
+            appendLine("- Then add 1-2 SPECIFIC, UNIQUE facts about ${poi.name}")
+            appendLine("- Maximum $maxLength characters total")
+            appendLine("- Be enthusiastic and conversational")
+            appendLine("- DO NOT use generic phrases like:")
+            appendLine("  * 'worth exploring'")
+            appendLine("  * 'let's see what's interesting'")
+            appendLine("  * 'a great place to visit'")
+            appendLine("  * 'you won't want to miss this'")
+            appendLine("- Instead, mention SPECIFIC things like:")
+            appendLine("  * Historical events that happened here")
+            appendLine("  * Famous people or things associated with it")
+            appendLine("  * Unique architectural or natural features")
+            appendLine("  * What makes THIS location different from others")
+            appendLine("- End naturally, don't add filler")
+            appendLine()
+            appendLine("Example good response: \"Discover the incredible story of Lincoln Park - this 1,200 acre urban oasis was actually built on top of a cemetery in the 1860s, and today it's home to the free Lincoln Park Zoo, one of the oldest in North America!\"")
+            appendLine()
+            appendLine("Example bad response: \"Lincoln Park is a park worth exploring with lots of green space.\"")
+            appendLine()
+            appendLine("Now generate a SPECIFIC, UNIQUE preview for ${poi.name}:")
+        }
+    }
+
+    /**
+     * Builds a prompt for POI facts generation.
+     */
+    private fun buildPOIFactsPrompt(
+        poi: POI,
+        count: Int
+    ): String {
+        return buildString {
+            appendLine("Generate $count interesting facts about this location:")
+            appendLine()
+            appendLine("Location: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+            poi.description?.let { appendLine("Description: $it") }
+            appendLine()
+            appendLine("Requirements:")
+            appendLine("- Each fact should be 1-2 sentences")
+            appendLine("- Focus on unique or lesser-known information")
+            appendLine("- Make them engaging and memorable")
+            appendLine("- Format as a simple list (one fact per line)")
+            appendLine()
+            appendLine("Generate the facts:")
+        }
+    }
+
+    /**
+     * Generates a completion using xAI API.
+     */
+    private suspend fun generateCompletion(prompt: String): String {
+        try {
+            val request = XAIChatRequest(
+                model = "grok-4",
+                messages = listOf(
+                    XAIMessage(
+                        role = "system",
+                        content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
+                    ),
+                    XAIMessage(
+                        role = "user",
+                        content = prompt
+                    )
+                ),
+                temperature = 0.8,
+                maxTokens = 500
+            )
+
+            val response = api.createChatCompletion(request)
+            return response.choices.firstOrNull()?.message?.content
+                ?: throw AIException("No completion generated")
+        } catch (e: java.net.UnknownHostException) {
+            throw AIException("Network error: Unable to reach xAI API. Check internet connection.", e)
+        } catch (e: java.net.SocketTimeoutException) {
+            throw AIException("Network error: Request to xAI API timed out.", e)
+        } catch (e: retrofit2.HttpException) {
+            val errorBody = try {
+                e.response()?.errorBody()?.string() ?: "Unknown error"
+            } catch (ex: Exception) {
+                "Unable to parse error"
+            }
+
+            // Detect specific error types
+            val errorMessage = when {
+                errorBody.contains("does not have permissions", ignoreCase = true) ||
+                errorBody.contains("no credits", ignoreCase = true) ||
+                errorBody.contains("no licenses", ignoreCase = true) -> {
+                    "xAI account needs credits or licenses. Visit https://console.x.ai to add billing."
+                }
+                e.code() == 401 -> "xAI API authentication failed. Check your API key."
+                e.code() == 403 -> "xAI API access forbidden. Check permissions and billing."
+                e.code() == 429 -> "xAI API rate limit exceeded. Try again later."
+                else -> "xAI API error (${e.code()}): $errorBody"
+            }
+
+            throw AIException(errorMessage, e)
+        } catch (e: Exception) {
+            throw AIException("xAI API call failed: ${e.message ?: "Unknown error"}", e)
+        }
+    }
+}

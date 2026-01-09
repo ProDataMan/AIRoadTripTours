@@ -194,17 +194,47 @@ struct DownloadProgressCard: View {
             }
 
             ProgressView(value: progress.overallProgress) {
-                Text("\(Int(progress.overallProgress * 100))%")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack {
+                    Text("\(Int(progress.overallProgress * 100))%")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+
+                    if progress.totalSize > 0 {
+                        Text(formatBytes(progress.downloadedSize))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
-            HStack {
-                Label("Audio: \(Int(progress.audioProgress * 100))%", systemImage: "waveform")
-                Spacer()
-                Label("Maps: \(Int(progress.mapProgress * 100))%", systemImage: "map")
+            // Individual progress indicators
+            VStack(spacing: 4) {
+                HStack(spacing: 12) {
+                    Label("Audio: \(Int(progress.audioProgress * 100))%", systemImage: "waveform")
+                        .font(.caption2)
+                    Spacer()
+                    ProgressView(value: progress.audioProgress)
+                        .frame(width: 60)
+                }
+
+                HStack(spacing: 12) {
+                    Label("Images: \(Int(progress.imageProgress * 100))%", systemImage: "photo")
+                        .font(.caption2)
+                    Spacer()
+                    ProgressView(value: progress.imageProgress)
+                        .frame(width: 60)
+                }
+
+                HStack(spacing: 12) {
+                    Label("Maps: \(Int(progress.mapProgress * 100))%", systemImage: "map")
+                        .font(.caption2)
+                    Spacer()
+                    ProgressView(value: progress.mapProgress)
+                        .frame(width: 60)
+                }
             }
-            .font(.caption2)
             .foregroundStyle(.secondary)
         }
         .padding()
@@ -214,6 +244,13 @@ struct DownloadProgressCard: View {
         .background(Color.gray.opacity(0.1))
         #endif
         .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: bytes)
     }
 }
 
