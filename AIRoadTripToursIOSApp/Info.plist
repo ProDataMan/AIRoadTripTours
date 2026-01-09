@@ -24,8 +24,17 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>We need your location to find nearby points of interest and create personalized audio tours for your road trip.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>We need continuous access to your location to provide real-time tour narration as you drive, even when the app is in the background.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>We need continuous access to your location to provide real-time tour narration during your road trip.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app does not use the microphone. Audio playback for tour narration does not require microphone access.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>audio</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

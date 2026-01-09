@@ -15,6 +15,9 @@ public class LocationService: NSObject, ObservableObject {
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
         locationManager.distanceFilter = 100 // Update every 100 meters
+        locationManager.allowsBackgroundLocationUpdates = true
+        locationManager.pausesLocationUpdatesAutomatically = false
+        locationManager.showsBackgroundLocationIndicator = true
     }
 
     public func requestLocationPermission() {
@@ -24,6 +27,24 @@ public class LocationService: NSObject, ObservableObject {
         case .notDetermined:
             locationManager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
+            startUpdatingLocation()
+        case .denied, .restricted:
+            error = LocationError.permissionDenied
+        @unknown default:
+            break
+        }
+    }
+
+    public func requestAlwaysAuthorization() {
+        authorizationStatus = locationManager.authorizationStatus
+
+        switch authorizationStatus {
+        case .notDetermined:
+            locationManager.requestAlwaysAuthorization()
+        case .authorizedWhenInUse:
+            // Request upgrade from When In Use to Always
+            locationManager.requestAlwaysAuthorization()
+        case .authorizedAlways:
             startUpdatingLocation()
         case .denied, .restricted:
             error = LocationError.permissionDenied

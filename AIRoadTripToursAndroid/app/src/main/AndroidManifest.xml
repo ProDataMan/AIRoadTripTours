@@ -50,6 +50,13 @@
             android:exported="false"
             android:foregroundServiceType="location|mediaPlayback" />
 
+        <!-- Tour Location Tracking Service -->
+        <service
+            android:name="com.airoadtrip.data.service.TourLocationTrackingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <!-- Android Auto Car App Service -->
         <service
             android:name=".auto.AIRoadTripCarAppService"
