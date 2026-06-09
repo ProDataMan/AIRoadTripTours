@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.models.POICategory
+import com.airoadtrip.core.models.POIRating
 import com.airoadtrip.core.models.Location
 
 /**
@@ -38,6 +39,9 @@ data class POIEntity(
     @ColumnInfo(name = "distance")
     val distance: Double? = null,
 
+    @Embedded(prefix = "rating_")
+    val rating: POIRating? = null,
+
     @ColumnInfo(name = "images")
     val images: List<String> = emptyList(),
 
@@ -59,6 +63,7 @@ data class POIEntity(
             description = description,
             tags = tags,
             distance = distance,
+            rating = rating,
             images = images,
             fullDescription = fullDescription,
             enrichmentData = enrichmentData
@@ -79,6 +84,7 @@ data class POIEntity(
                 fullDescription = poi.fullDescription,
                 tags = poi.tags,
                 distance = poi.distance,
+                rating = poi.rating,
                 images = poi.images,
                 enrichmentData = poi.enrichmentData
             )

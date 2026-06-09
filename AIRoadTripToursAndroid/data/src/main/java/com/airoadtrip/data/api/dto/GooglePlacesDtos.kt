@@ -35,6 +35,7 @@ data class GooglePlace(
     @Json(name = "types") val types: List<String>? = null,
     @Json(name = "rating") val rating: Double? = null,
     @Json(name = "user_ratings_total") val userRatingsTotal: Int? = null,
+    @Json(name = "price_level") val priceLevel: Int? = null,
     @Json(name = "photos") val photos: List<GooglePhoto>? = null,
     @Json(name = "reviews") val reviews: List<GoogleReview>? = null,
     @Json(name = "opening_hours") val openingHours: GoogleOpeningHours? = null

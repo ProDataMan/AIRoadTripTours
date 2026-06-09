@@ -104,11 +104,11 @@ class GeofencingService @Inject constructor(
             addGeofences(geofencingRequest)
 
             Log.d(TAG, "✅ Set up ${geofences.size} geofences for ${pois.size} POIs")
-            Result.Success(Unit)
+            return Result.Success(Unit)
 
         } catch (e: Exception) {
             Log.e(TAG, "Failed to setup geofences", e)
-            Result.error(GeofencingException.SetupFailed(e.message ?: "Unknown error"))
+            return Result.error(GeofencingException.SetupFailed(e.message ?: "Unknown error"))
         }
     }
 

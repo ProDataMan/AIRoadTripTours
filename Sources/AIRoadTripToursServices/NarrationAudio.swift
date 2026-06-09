@@ -19,7 +19,10 @@ public final class AVSpeechNarrationAudioService: NSObject, NarrationAudioServic
     private var currentUtterance: AVSpeechUtterance?
     private var _currentNarration: Narration?
     private var _playbackState: NarrationPlaybackState = .idle
-    private var speechContinuation: CheckedContinuation<Void, Error>?
+
+    // Use nonisolated(unsafe) to allow access from delegate callbacks
+    // This is safe because continuations are thread-safe and only resumed once
+    nonisolated(unsafe) private var speechContinuation: CheckedContinuation<Void, Error>?
 
     /// Voice to use for synthesis (defaults to best available).
     public var voice: AVSpeechSynthesisVoice?
@@ -216,16 +219,17 @@ extension AVSpeechNarrationAudioService: AVSpeechSynthesizerDelegate {
         _ synthesizer: AVSpeechSynthesizer,
         didFinish utterance: AVSpeechUtterance
     ) {
+        // Resume continuation immediately (outside MainActor) to prevent deadlock
+        if let continuation = speechContinuation {
+            speechContinuation = nil
+            continuation.resume()
+        }
+
+        // Update state on MainActor
         Task { @MainActor in
             _playbackState = .completed
             _currentNarration = nil
             currentUtterance = nil
-
-            // Resume continuation if waiting
-            if let continuation = speechContinuation {
-                speechContinuation = nil
-                continuation.resume()
-            }
         }
     }
 
@@ -251,16 +255,17 @@ extension AVSpeechNarrationAudioService: AVSpeechSynthesizerDelegate {
         _ synthesizer: AVSpeechSynthesizer,
         didCancel utterance: AVSpeechUtterance
     ) {
+        // Resume continuation immediately (outside MainActor) to prevent deadlock
+        if let continuation = speechContinuation {
+            speechContinuation = nil
+            continuation.resume(throwing: NarrationAudioError.playbackFailure("Speech was cancelled"))
+        }
+
+        // Update state on MainActor
         Task { @MainActor in
             _playbackState = .idle
             _currentNarration = nil
             currentUtterance = nil
-
-            // Resume continuation with cancellation error if waiting
-            if let continuation = speechContinuation {
-                speechContinuation = nil
-                continuation.resume(throwing: NarrationAudioError.playbackFailure("Speech was cancelled"))
-            }
         }
     }
 }

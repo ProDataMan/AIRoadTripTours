@@ -3,7 +3,9 @@ package com.airoadtrip.ui.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.airoadtrip.core.models.TemperatureUnit
+import com.airoadtrip.core.models.UserProfile
 import com.airoadtrip.domain.preferences.PreferencesManager
+import com.airoadtrip.domain.repository.UserProfileRepository
 import com.airoadtrip.domain.usecase.NarratorStyle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,7 +21,8 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    private val preferencesManager: PreferencesManager
+    private val preferencesManager: PreferencesManager,
+    private val userProfileRepository: UserProfileRepository
 ) : ViewModel() {
 
     val userPreferences: StateFlow<PreferencesManager.UserPreferences> =
@@ -27,6 +30,13 @@ class SettingsViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = PreferencesManager.UserPreferences()
+        )
+
+    val userProfile: StateFlow<UserProfile?> =
+        userProfileRepository.profileFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
         )
 
     fun setUserName(name: String) {

@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -14,10 +15,12 @@ import androidx.navigation.navArgument
 import com.airoadtrip.domain.preferences.PreferencesManager
 import com.airoadtrip.ui.screens.*
 import com.airoadtrip.ui.viewmodel.DiscoverViewModel
+import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String) {
     object Onboarding : Screen("onboarding")
     object Discover : Screen("discover")
+    object NavigationDestination : Screen("navigation_destination")
     object POIDetail : Screen("poi_detail/{poiId}") {
         fun createRoute(poiId: String) = "poi_detail/$poiId"
     }
@@ -26,10 +29,13 @@ sealed class Screen(val route: String) {
     }
     object TourIntroduction : Screen("tour_introduction")
     object Tour : Screen("tour")
+    object AudioTour : Screen("audio_tour")
     object Profile : Screen("profile")
     object Settings : Screen("settings")
     object TourHistory : Screen("tour_history")
     object AIServiceDiagnostics : Screen("ai_service_diagnostics")
+    object EditInterests : Screen("edit_interests")
+    object AdminAnalytics : Screen("admin_analytics")
 }
 
 @Composable
@@ -79,6 +85,34 @@ fun AppNavigation(
                 },
                 onProfileClick = {
                     navController.navigate(Screen.Profile.route)
+                },
+                onNavigateToRouteTour = {
+                    navController.navigate(Screen.NavigationDestination.route)
+                }
+            )
+        }
+
+        composable(Screen.NavigationDestination.route) {
+            // Get the DiscoverViewModel from the parent entry to create tours
+            val parentEntry = remember(navController) {
+                navController.getBackStackEntry(Screen.Discover.route)
+            }
+            val discoverViewModel: DiscoverViewModel = hiltViewModel(parentEntry)
+            val discoverUiState by discoverViewModel.uiState.collectAsState()
+
+            NavigationDestinationScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onTourCreated = { pois ->
+                    // Add POIs to selection - toggle each one to select them
+                    pois.forEach { poi ->
+                        if (!discoverUiState.isPOISelected(poi)) {
+                            discoverViewModel.togglePOISelection(poi)
+                        }
+                    }
+                    // Navigate to tour introduction
+                    navController.navigate(Screen.TourIntroduction.route) {
+                        popUpTo(Screen.NavigationDestination.route) { inclusive = true }
+                    }
                 }
             )
         }
@@ -181,6 +215,10 @@ fun AppNavigation(
             )
         }
 
+        composable(Screen.AudioTour.route) {
+            AudioTourScreen()
+        }
+
         composable(Screen.Profile.route) {
             ProfileScreen(
                 onBack = { navController.popBackStack() },
@@ -189,6 +227,12 @@ fun AppNavigation(
                 },
                 onNavigateToTourHistory = {
                     navController.navigate(Screen.TourHistory.route)
+                },
+                onNavigateToEditInterests = {
+                    navController.navigate(Screen.EditInterests.route)
+                },
+                onNavigateToAdminAnalytics = {
+                    navController.navigate(Screen.AdminAnalytics.route)
                 }
             )
         }
@@ -223,6 +267,96 @@ fun AppNavigation(
                     // Navigate directly to tour introduction without popping
                     navController.navigate(Screen.TourIntroduction.route)
                 }
+            )
+        }
+
+        composable(Screen.EditInterests.route) {
+            EditInterestsScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.AdminAnalytics.route) {
+            val viewModel: com.airoadtrip.ui.viewmodel.AdminViewModel = hiltViewModel()
+            val narrations by viewModel.allNarrations.collectAsState()
+            val totalCost by viewModel.totalCost.collectAsState()
+            val averageCost by viewModel.averageCost.collectAsState()
+            val costByModel by viewModel.costByModel.collectAsState()
+            val mostExpensive by viewModel.mostExpensiveNarrations.collectAsState()
+            val isLoading by viewModel.isLoading.collectAsState()
+
+            // Places API costs
+            val totalPlacesCost by viewModel.totalPlacesCost.collectAsState()
+            val placesSearchCost by viewModel.placesSearchCost.collectAsState()
+            val placesDetailsCost by viewModel.placesDetailsCost.collectAsState()
+            val placesPhotosCost by viewModel.placesPhotosCost.collectAsState()
+
+            // Navigation costs
+            val totalNavigationCost by viewModel.totalNavigationCost.collectAsState()
+            val directionsCost by viewModel.directionsCost.collectAsState()
+            val distanceMatrixCost by viewModel.distanceMatrixCost.collectAsState()
+            val geocodingCost by viewModel.geocodingCost.collectAsState()
+            val mapLoadsCost by viewModel.mapLoadsCost.collectAsState()
+
+            // Grand total
+            val grandTotalCost by viewModel.grandTotalCost.collectAsState()
+
+            // Date range
+            val startDate by viewModel.startDate.collectAsState()
+            val endDate by viewModel.endDate.collectAsState()
+
+            // Cost monitoring
+            val costAlerts by viewModel.costAlerts.collectAsState()
+
+            // File sharing
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val scope = rememberCoroutineScope()
+
+            AdminCostAnalyticsScreen(
+                narrations = narrations,
+                totalCost = totalCost,
+                averageCost = averageCost,
+                costByModel = costByModel,
+                mostExpensiveNarrations = mostExpensive,
+                isLoading = isLoading,
+                totalPlacesCost = totalPlacesCost,
+                placesSearchCost = placesSearchCost,
+                placesDetailsCost = placesDetailsCost,
+                placesPhotosCost = placesPhotosCost,
+                totalNavigationCost = totalNavigationCost,
+                directionsCost = directionsCost,
+                distanceMatrixCost = distanceMatrixCost,
+                geocodingCost = geocodingCost,
+                mapLoadsCost = mapLoadsCost,
+                grandTotalCost = grandTotalCost,
+                startDate = startDate,
+                endDate = endDate,
+                costAlerts = costAlerts,
+                onDateRangeSelected = { start, end -> viewModel.setDateRange(start, end) },
+                onClearDateRange = { viewModel.clearDateRange() },
+                onDismissAlert = { alertId -> viewModel.dismissAlert(alertId) },
+                onExportReport = {
+                    scope.launch {
+                        val outputDir = context.getExternalFilesDir(null) ?: context.filesDir
+                        val exportedFile = viewModel.exportCostReport(outputDir)
+                        exportedFile?.let { file ->
+                            // Share the CSV file using Android Intent
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file
+                            )
+                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/csv"
+                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Export Cost Report"))
+                        }
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() },
+                onRefresh = { viewModel.loadAllAnalytics() }
             )
         }
     }

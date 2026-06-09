@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AIRoadTripTours}",
+            "name": "Debug AIRoadTripToursDemo",
+            "target": "AIRoadTripToursDemo",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug AIRoadTripToursDemo"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:AIRoadTripTours}",
+            "name": "Release AIRoadTripToursDemo",
+            "target": "AIRoadTripToursDemo",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release AIRoadTripToursDemo"
+        }
+    ]
+}

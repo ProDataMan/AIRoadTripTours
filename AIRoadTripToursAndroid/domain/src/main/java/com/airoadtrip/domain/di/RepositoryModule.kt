@@ -9,8 +9,7 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 /**
- * Hilt module for repository and manager bindings.
- * Implementations are provided in the data and domain layers.
+ * Hilt module for domain layer manager bindings.
  */
 @Module
 @InstallIn(SingletonComponent::class)

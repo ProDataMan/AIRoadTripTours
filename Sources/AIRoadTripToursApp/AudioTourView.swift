@@ -155,7 +155,8 @@ public struct AudioTourView: View {
                         let _ = print("🎨 ActiveTourView: narration=\(narration.poiName), images.count=\(images.count)")
                         ActiveTourView(
                             narration: narration,
-                            images: images
+                            images: images,
+                            audioTourManager: tourManager
                         )
                         .frame(height: 300)
                         .cornerRadius(16)

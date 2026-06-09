@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import com.airoadtrip.data.db.AppDatabase
 import com.airoadtrip.data.db.dao.POIDao
+import com.airoadtrip.data.db.dao.POINarrationDao
 import com.airoadtrip.data.db.dao.TourDao
+import com.airoadtrip.data.db.dao.VehicleDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -31,7 +33,11 @@ object DatabaseModule {
         )
             .addMigrations(
                 AppDatabase.MIGRATION_1_2,
-                AppDatabase.MIGRATION_2_3
+                AppDatabase.MIGRATION_2_3,
+                AppDatabase.MIGRATION_3_4,
+                AppDatabase.MIGRATION_4_5,
+                AppDatabase.MIGRATION_5_6,
+                AppDatabase.MIGRATION_6_7
             )
             .build()
     }
@@ -46,5 +52,17 @@ object DatabaseModule {
     @Singleton
     fun provideTourDao(database: AppDatabase): TourDao {
         return database.tourDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideNarrationDao(database: AppDatabase): POINarrationDao {
+        return database.narrationDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideVehicleDao(database: AppDatabase): VehicleDao {
+        return database.vehicleDao()
     }
 }

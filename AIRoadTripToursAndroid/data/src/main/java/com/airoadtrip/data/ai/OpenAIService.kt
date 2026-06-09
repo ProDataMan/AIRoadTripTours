@@ -6,6 +6,7 @@ import com.aallam.openai.api.chat.ChatMessage
 import com.aallam.openai.api.chat.ChatRole
 import com.aallam.openai.api.model.ModelId
 import com.aallam.openai.client.OpenAI
+import com.airoadtrip.core.models.AIGenerationResult
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.utils.Result
 import com.airoadtrip.domain.repository.AIContext
@@ -13,6 +14,7 @@ import com.airoadtrip.domain.repository.AIService
 import com.airoadtrip.domain.repository.AIStyle
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.system.measureTimeMillis
 
 /**
  * OpenAI implementation of AIService.
@@ -76,6 +78,21 @@ class OpenAIService @Inject constructor(
         }
     }
 
+    override suspend fun generatePOISummary(
+        poi: POI,
+        distanceFromPrevious: Double?,
+        distanceFromStart: Double?,
+        sequenceNumber: Int
+    ): Result<String> {
+        return try {
+            val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
+            val summary = generateCompletion(prompt, maxTokens = 100)
+            Result.success(summary)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI summary: ${e.message}", e))
+        }
+    }
+
     override suspend fun generatePOIFacts(
         poi: POI,
         count: Int
@@ -90,6 +107,95 @@ class OpenAIService @Inject constructor(
             Result.success(facts)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI facts: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOISummaryWithUsage(
+        poi: POI,
+        distanceFromPrevious: Double?,
+        distanceFromStart: Double?,
+        sequenceNumber: Int
+    ): Result<AIGenerationResult> {
+        return try {
+            val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
+            val result = generateCompletionWithUsageInternal(prompt, maxTokens = 100)
+            Result.success(result)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI summary with usage: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOINarrationWithUsage(
+        poi: POI,
+        context: AIContext,
+        style: AIStyle
+    ): Result<AIGenerationResult> {
+        return try {
+            val prompt = buildPOINarrationPrompt(poi, context, style)
+            val result = generateCompletionWithUsageInternal(prompt, maxTokens = 1500)
+            Result.success(result)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI narration with usage: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generateCompletionWithUsage(
+        prompt: String,
+        maxTokens: Int
+    ): Result<AIGenerationResult> {
+        return try {
+            val result = generateCompletionWithUsageInternal(prompt, maxTokens)
+            Result.success(result)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate completion with usage: ${e.message}", e))
+        }
+    }
+
+    /**
+     * Builds a prompt for POI summary generation (tour overview).
+     */
+    private fun buildPOISummaryPrompt(
+        poi: POI,
+        distanceFromPrevious: Double?,
+        distanceFromStart: Double?,
+        sequenceNumber: Int
+    ): String {
+        return buildString {
+            appendLine("You are a tour guide providing a brief preview of a stop on a road trip tour.")
+            appendLine()
+            appendLine("Stop #$sequenceNumber: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+
+            poi.description?.let {
+                if (it.isNotBlank()) {
+                    appendLine("Basic info: $it")
+                }
+            }
+
+            appendLine()
+
+            // Add distance context
+            when {
+                distanceFromPrevious != null -> {
+                    appendLine("Distance from previous stop: %.1f miles".format(distanceFromPrevious))
+                }
+                distanceFromStart != null -> {
+                    appendLine("Distance from starting point: %.1f miles".format(distanceFromStart))
+                }
+            }
+
+            appendLine()
+            appendLine("CRITICAL REQUIREMENTS:")
+            appendLine("- This is a BRIEF summary for a tour overview (10-15 seconds when spoken)")
+            appendLine("- Include: Stop name, distance, and 1-2 KEY HIGHLIGHTS only")
+            appendLine("- Maximum 50-60 words")
+            appendLine("- DO NOT reveal everything - save interesting details for the full narration")
+            appendLine("- Focus on what makes this stop unique or must-see")
+            appendLine("- Be enthusiastic but concise")
+            appendLine()
+            appendLine("Example: 'Stop 3 is the Golden Gate Bridge, about 15 miles ahead. This iconic suspension bridge opened in 1937 and was the longest in the world for nearly 30 years - we'll learn more about its fascinating construction as we approach.'")
+            appendLine()
+            appendLine("Generate the brief summary:")
         }
     }
 
@@ -254,7 +360,7 @@ class OpenAIService @Inject constructor(
     /**
      * Generates a completion using OpenAI API.
      */
-    private suspend fun generateCompletion(prompt: String): String {
+    private suspend fun generateCompletion(prompt: String, maxTokens: Int = 500): String {
         val request = ChatCompletionRequest(
             model = ModelId("gpt-4"),
             messages = listOf(
@@ -268,12 +374,54 @@ class OpenAIService @Inject constructor(
                 )
             ),
             temperature = 0.7,
-            maxTokens = 500
+            maxTokens = maxTokens
         )
 
         val completion: ChatCompletion = openAI.chatCompletion(request)
         return completion.choices.firstOrNull()?.message?.content
             ?: throw AIException("No completion generated")
+    }
+
+    /**
+     * Generates a completion with usage tracking for cost calculation.
+     */
+    private suspend fun generateCompletionWithUsageInternal(
+        prompt: String,
+        maxTokens: Int = 500
+    ): AIGenerationResult {
+        val startTime = System.currentTimeMillis()
+
+        val request = ChatCompletionRequest(
+            model = ModelId("gpt-4"),
+            messages = listOf(
+                ChatMessage(
+                    role = ChatRole.System,
+                    content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
+                ),
+                ChatMessage(
+                    role = ChatRole.User,
+                    content = prompt
+                )
+            ),
+            temperature = 0.7,
+            maxTokens = maxTokens
+        )
+
+        val completion: ChatCompletion = openAI.chatCompletion(request)
+        val durationSeconds = (System.currentTimeMillis() - startTime) / 1000.0
+
+        val text = completion.choices.firstOrNull()?.message?.content
+            ?: throw AIException("No completion generated")
+
+        val usage = completion.usage ?: throw AIException("No usage information available")
+
+        return AIGenerationResult(
+            text = text,
+            inputTokens = usage.promptTokens ?: 0,
+            outputTokens = usage.completionTokens ?: 0,
+            modelUsed = "gpt-4",
+            durationSeconds = durationSeconds
+        )
     }
 }
 

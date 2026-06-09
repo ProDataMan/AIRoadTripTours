@@ -4,6 +4,7 @@ import AIRoadTripToursCore
 public struct ProfileView: View {
     @Environment(AppState.self) private var appState
     @State private var showResetConfirmation = false
+    @State private var showInterestSelection = false
 
     public init() {}
 
@@ -33,11 +34,44 @@ public struct ProfileView: View {
                                 }
                             }
                         }
+
+                        LabeledContent("Token Balance") {
+                            HStack {
+                                Image(systemName: "star.fill")
+                                    .foregroundStyle(.yellow)
+                                Text("\(user.tokenBalance)")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                    }
+
+                    Section("Rewards Program") {
+                        NavigationLink {
+                            ContributeView()
+                        } label: {
+                            Label("Contribute & Earn", systemImage: "star.circle.fill")
+                        }
                     }
 
                     Section("Interests") {
-                        ForEach(user.interests.sorted(by: { $0.name < $1.name }), id: \.self) { interest in
-                            Label(interest.name, systemImage: "star")
+                        Button {
+                            showInterestSelection = true
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    if user.interests.isEmpty {
+                                        Text("Set your interests")
+                                            .foregroundStyle(.secondary)
+                                    } else {
+                                        ForEach(user.interests.sorted(by: { $0.name < $1.name }), id: \.self) { interest in
+                                            Label(interest.name, systemImage: "star")
+                                        }
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -65,6 +99,22 @@ public struct ProfileView: View {
                     }
                 }
 
+                Section("App") {
+                    if #available(iOS 17.0, *) {
+                        NavigationLink {
+                            SettingsView()
+                        } label: {
+                            Label("Settings", systemImage: "gearshape.fill")
+                        }
+                    }
+
+                    NavigationLink {
+                        TourHistoryView()
+                    } label: {
+                        Label("Tour History", systemImage: "clock.fill")
+                    }
+                }
+
                 Section {
                     Button(role: .destructive) {
                         showResetConfirmation = true
@@ -77,6 +127,9 @@ public struct ProfileView: View {
                 }
             }
             .navigationTitle("Profile")
+            .sheet(isPresented: $showInterestSelection) {
+                InterestSelectionView()
+            }
             .confirmationDialog(
                 "Reset Onboarding?",
                 isPresented: $showResetConfirmation,

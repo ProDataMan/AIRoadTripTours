@@ -26,7 +26,25 @@ public actor XAIService {
         return try await generateCompletion(prompt: prompt)
     }
 
-    /// Generates a POI narration using Grok-4.
+    /// Generates a brief POI summary for tour overviews (10-15 seconds when spoken).
+    /// This summary highlights key points without revealing everything - saves details for the full narration.
+    public func generatePOISummary(
+        for poi: POI,
+        distanceFromPrevious: Double? = nil,
+        distanceFromStart: Double? = nil,
+        sequenceNumber: Int
+    ) async throws -> String {
+        let prompt = buildPOISummaryPrompt(
+            poi: poi,
+            distanceFromPrevious: distanceFromPrevious,
+            distanceFromStart: distanceFromStart,
+            sequenceNumber: sequenceNumber
+        )
+        return try await generateCompletion(prompt: prompt, maxTokens: 100)
+    }
+
+    /// Generates a detailed POI narration using Grok-4 (2-5 minutes when spoken).
+    /// Includes history, establishment date, interesting facts, and stories.
     public func generatePOINarration(
         for poi: POI,
         previousPOIs: [POI] = [],
@@ -39,7 +57,7 @@ public actor XAIService {
             userInterests: userInterests,
             distanceFromPrevious: distanceFromPrevious
         )
-        return try await generateCompletion(prompt: prompt)
+        return try await generateCompletion(prompt: prompt, maxTokens: 1500)
     }
 
     /// Generates a tour introduction using Grok-4.
@@ -83,7 +101,7 @@ public actor XAIService {
 
     // MARK: - Private Helpers
 
-    private func generateCompletion(prompt: String) async throws -> String {
+    func generateCompletion(prompt: String, maxTokens: Int = 500) async throws -> String {
         guard ServiceConfiguration.isXAIConfigured else {
             throw XAIError.apiKeyNotConfigured
         }
@@ -101,7 +119,7 @@ public actor XAIService {
                 )
             ],
             temperature: 0.8,
-            maxTokens: 500
+            maxTokens: maxTokens
         )
 
         let url = URL(string: "\(baseURL)/chat/completions")!
@@ -167,6 +185,48 @@ public actor XAIService {
         """
     }
 
+    private func buildPOISummaryPrompt(
+        poi: POI,
+        distanceFromPrevious: Double?,
+        distanceFromStart: Double?,
+        sequenceNumber: Int
+    ) -> String {
+        var promptParts: [String] = []
+
+        promptParts.append("You are a tour guide providing a brief preview of a stop on a road trip tour.")
+        promptParts.append("")
+        promptParts.append("Stop #\(sequenceNumber): \(poi.name)")
+        promptParts.append("Category: \(poi.category.rawValue)")
+
+        if let description = poi.description, !description.isEmpty {
+            promptParts.append("Basic info: \(description)")
+        }
+
+        promptParts.append("")
+
+        // Add distance context
+        if let distPrev = distanceFromPrevious {
+            promptParts.append(String(format: "Distance from previous stop: %.1f miles", distPrev))
+        } else if let distStart = distanceFromStart {
+            promptParts.append(String(format: "Distance from starting point: %.1f miles", distStart))
+        }
+
+        promptParts.append("")
+        promptParts.append("CRITICAL REQUIREMENTS:")
+        promptParts.append("- This is a BRIEF summary for a tour overview (10-15 seconds when spoken)")
+        promptParts.append("- Include: Stop name, distance, and 1-2 KEY HIGHLIGHTS only")
+        promptParts.append("- Maximum 50-60 words")
+        promptParts.append("- DO NOT reveal everything - save interesting details for the full narration")
+        promptParts.append("- Focus on what makes this stop unique or must-see")
+        promptParts.append("- Be enthusiastic but concise")
+        promptParts.append("")
+        promptParts.append("Example: 'Stop 3 is the Golden Gate Bridge, about 15 miles ahead. This iconic suspension bridge opened in 1937 and was the longest in the world for nearly 30 years - we'll learn more about its fascinating construction as we approach.'")
+        promptParts.append("")
+        promptParts.append("Generate the brief summary:")
+
+        return promptParts.joined(separator: "\n")
+    }
+
     private func buildPOINarrationPrompt(
         poi: POI,
         previousPOIs: [POI],
@@ -206,13 +266,17 @@ public actor XAIService {
         }
 
         promptParts.append("Requirements:")
+        promptParts.append("- This is a DETAILED 2-5 minute narration (400-750 words)")
+        promptParts.append("- Include the history of this place and when it was established")
+        promptParts.append("- Explain why it's interesting and what makes it significant")
+        promptParts.append("- Share 3-5 fascinating facts or stories about this location")
         promptParts.append("- Speak in present tense as if you're at the location")
-        promptParts.append("- Keep the narration between 150-250 words")
-        promptParts.append("- Make it sound natural for audio playback")
-        promptParts.append("- Include 1-2 interesting facts or stories")
-        promptParts.append("- End with a smooth transition hint")
+        promptParts.append("- Make it sound natural and engaging for audio playback")
+        promptParts.append("- Include historical context, cultural significance, and unique features")
+        promptParts.append("- DO NOT repeat information from the tour summary - this is the full deep dive")
+        promptParts.append("- End with a smooth transition hint to the next part of the journey")
         promptParts.append("")
-        promptParts.append("Generate the narration:")
+        promptParts.append("Generate the detailed narration:")
 
         return promptParts.joined(separator: "\n")
     }

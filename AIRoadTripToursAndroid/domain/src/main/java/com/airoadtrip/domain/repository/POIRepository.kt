@@ -9,7 +9,7 @@ interface POIRepository {
     suspend fun getPOIsNear(
         location: Location,
         radius: Int,
-        category: POICategory?,
+        categories: Set<POICategory>?,
         strategy: CacheStrategy
     ): Result<List<POI>>
 

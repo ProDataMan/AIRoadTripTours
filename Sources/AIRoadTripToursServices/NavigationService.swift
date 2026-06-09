@@ -111,8 +111,8 @@ public actor NavigationService {
     ///   - waypoints: List of POIs to visit in order
     ///   - transportType: Type of transportation (default: .automobile)
     /// - Returns: Array of route segments between each waypoint
-    public func getMultiStopRoute(from: GeoLocation, waypoints: [POI], transportType: MKDirectionsTransportType = .automobile) async throws -> [RouteSegment] {
-        var segments: [RouteSegment] = []
+    public func getMultiStopRoute(from: GeoLocation, waypoints: [POI], transportType: MKDirectionsTransportType = .automobile) async throws -> [NavigationRouteSegment] {
+        var segments: [NavigationRouteSegment] = []
         var currentLocation = from
 
         for poi in waypoints {
@@ -122,7 +122,7 @@ public actor NavigationService {
                 transportType: transportType
             )
 
-            segments.append(RouteSegment(
+            segments.append(NavigationRouteSegment(
                 to: poi,
                 routeInfo: routeInfo
             ))
@@ -182,8 +182,8 @@ public struct RouteStep: Codable, Sendable {
     }
 }
 
-/// A segment of a multi-stop route.
-public struct RouteSegment: Sendable {
+/// A segment of a multi-stop route in navigation service.
+public struct NavigationRouteSegment: Sendable {
     /// Destination POI for this segment
     public let to: POI
 

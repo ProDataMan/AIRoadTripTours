@@ -18,9 +18,12 @@ fun ProfileScreen(
     onBack: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToTourHistory: () -> Unit,
+    onNavigateToEditInterests: () -> Unit,
+    onNavigateToAdminAnalytics: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val preferences by viewModel.userPreferences.collectAsState()
+    val userProfile by viewModel.userProfile.collectAsState()
 
     Scaffold(
         topBar = {
@@ -56,6 +59,36 @@ fun ProfileScreen(
                 style = MaterialTheme.typography.headlineMedium
             )
 
+            // Token Balance Display
+            userProfile?.let { profile ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    ),
+                    modifier = Modifier.padding(horizontal = 32.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Token Balance: ${profile.tokenBalance}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
             if (preferences.userInterests.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
@@ -66,6 +99,13 @@ fun ProfileScreen(
             }
 
             Spacer(modifier = Modifier.height(32.dp))
+
+            ProfileMenuItem(
+                icon = Icons.Default.Star,
+                title = "Interests",
+                subtitle = if (preferences.userInterests.isEmpty()) "Set your interests" else "${preferences.userInterests.size} selected",
+                onClick = onNavigateToEditInterests
+            )
 
             ProfileMenuItem(
                 icon = Icons.Default.History,
@@ -94,6 +134,22 @@ fun ProfileScreen(
                 subtitle = if (preferences.isLocationEnabled) "Enabled" else "Disabled",
                 onClick = onNavigateToSettings
             )
+
+            // Admin-only menu item
+            userProfile?.let { profile ->
+                if (profile.isAdmin) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Divider()
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    ProfileMenuItem(
+                        icon = Icons.Default.AdminPanelSettings,
+                        title = "Cost Analytics (Admin)",
+                        subtitle = "View AI generation costs",
+                        onClick = onNavigateToAdminAnalytics
+                    )
+                }
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ import android.util.Log
 import com.airoadtrip.core.models.Location
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.models.POICategory
+import com.airoadtrip.core.models.POIRating
 import com.airoadtrip.core.utils.Result
 import com.airoadtrip.data.BuildConfig
 import com.airoadtrip.data.api.*
@@ -13,6 +14,7 @@ import com.airoadtrip.data.db.entity.POIEntity
 import com.airoadtrip.domain.repository.CacheStrategy
 import com.airoadtrip.domain.repository.POIRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,18 +34,20 @@ class POIRepositoryImpl @Inject constructor(
     override suspend fun getPOIsNear(
         location: Location,
         radius: Int,
-        category: POICategory?,
+        categories: Set<POICategory>?,
         strategy: CacheStrategy
     ): Result<List<POI>> = withContext(Dispatchers.IO) {
         val cacheKey = CacheKeyBuilder.poisByLocation(location.latitude, location.longitude, radius)
 
         when (strategy) {
-            CacheStrategy.NetworkOnly -> fetchFromNetwork(location, radius, category)
+            CacheStrategy.NetworkOnly -> fetchFromNetwork(location, radius, categories)
             CacheStrategy.CacheOnly -> fetchFromCache(cacheKey)
             CacheStrategy.CacheFirst -> {
-                // Try memory cache
-                memoryCache.get<List<POI>>(cacheKey)?.let {
-                    return@withContext Result.Success(it)
+                // Try memory cache with radius tolerance (1 mile)
+                val nearbyCacheHit = findNearbyCachedResult(location, radius, toleranceMiles = 1.0)
+                if (nearbyCacheHit != null) {
+                    Log.d(TAG, "Cache hit for nearby location (tolerance: 1 mile)")
+                    return@withContext Result.Success(nearbyCacheHit)
                 }
 
                 // Try disk cache
@@ -54,7 +58,7 @@ class POIRepositoryImpl @Inject constructor(
                 }
 
                 // Fallback to network
-                val networkResult = fetchFromNetwork(location, radius, category)
+                val networkResult = fetchFromNetwork(location, radius, categories)
                 if (networkResult is Result.Success) {
                     memoryCache.put(cacheKey, networkResult.data)
                     cacheToDisk(networkResult.data)
@@ -67,7 +71,7 @@ class POIRepositoryImpl @Inject constructor(
                     ?: (fetchFromDisk(location, radius) as? Result.Success)?.data
 
                 // Fetch fresh data in background
-                val networkResult = fetchFromNetwork(location, radius, category)
+                val networkResult = fetchFromNetwork(location, radius, categories)
                 if (networkResult is Result.Success) {
                     memoryCache.put(cacheKey, networkResult.data)
                     cacheToDisk(networkResult.data)
@@ -103,27 +107,30 @@ class POIRepositoryImpl @Inject constructor(
     private suspend fun fetchFromNetwork(
         location: Location,
         radius: Int,
-        category: POICategory?
+        categories: Set<POICategory>?
     ): Result<List<POI>> {
         val allPOIs = mutableListOf<POI>()
 
-        // If category specified, search only for that category
-        if (category != null) {
-            val googleResult = fetchFromGooglePlaces(location, radius, category)
-            if (googleResult is Result.Success) {
-                allPOIs.addAll(googleResult.data)
+        // If categories specified, search only for those categories
+        if (categories != null && categories.isNotEmpty()) {
+            for (category in categories) {
+                val googleResult = fetchFromGooglePlaces(location, radius, category)
+                if (googleResult is Result.Success) {
+                    allPOIs.addAll(googleResult.data)
+                }
+                // Rate limiting: delay between requests to avoid API throttling
+                delay(150)
             }
         } else {
-            // Search ALL common categories separately (like iOS app does)
+            // Fallback: Search only most popular categories if none specified
+            // REDUCED from 18 to 6 to prevent API throttling
             val commonCategories = listOf(
-                POICategory.ATTRACTION,
-                POICategory.RESTAURANT,
-                POICategory.CAFE,
-                POICategory.PARK,
+                POICategory.LANDMARK,
                 POICategory.MUSEUM,
-                POICategory.BEACH,
-                POICategory.HOTEL,
-                POICategory.SHOPPING
+                POICategory.PARK,
+                POICategory.RESTAURANT,
+                POICategory.HISTORIC,
+                POICategory.VIEWPOINT
             )
 
             for (cat in commonCategories) {
@@ -131,6 +138,8 @@ class POIRepositoryImpl @Inject constructor(
                 if (result is Result.Success) {
                     allPOIs.addAll(result.data)
                 }
+                // Rate limiting: delay between requests to avoid API throttling
+                delay(150)
             }
         }
 
@@ -306,6 +315,15 @@ class POIRepositoryImpl @Inject constructor(
                     place.geometry?.location?.lng ?: location.longitude
                 )
 
+                // Create POIRating from Google Places data
+                val poiRating = if (place.rating != null && place.userRatingsTotal != null) {
+                    POIRating(
+                        averageRating = place.rating,
+                        totalRatings = place.userRatingsTotal,
+                        priceLevel = place.priceLevel
+                    )
+                } else null
+
                 // Create POI with basic info first
                 val basicPoi = POI(
                     id = "google_${place.placeId}",
@@ -315,6 +333,7 @@ class POIRepositoryImpl @Inject constructor(
                     description = place.formattedAddress,
                     tags = place.types ?: emptyList(),
                     distance = location.distanceTo(poiLocation),
+                    rating = poiRating,
                     images = emptyList(), // Will be populated below
                     enrichmentData = buildMap {
                         put("source", "google_places")
@@ -421,11 +440,25 @@ class POIRepositoryImpl @Inject constructor(
             POICategory.RESTAURANT -> "restaurant"
             POICategory.CAFE -> "cafe"
             POICategory.MUSEUM -> "museum"
+            POICategory.ART_GALLERY -> "art_gallery"
             POICategory.PARK -> "park"
+            POICategory.HISTORIC -> "historical_landmark"
+            POICategory.VIEWPOINT -> "scenic_viewpoint"
             POICategory.BEACH -> "natural_feature"
+            POICategory.LAKE -> "natural_feature"
+            POICategory.WATERFALL -> "natural_feature"
+            POICategory.HIKING -> "hiking_trail"
             POICategory.HOTEL -> "lodging"
+            POICategory.LAUNDROMAT -> "laundry"
             POICategory.SHOPPING -> "shopping_mall"
+            POICategory.ENTERTAINMENT -> "entertainment_venue"
+            POICategory.LANDMARK -> "landmark"
+            POICategory.ZOO -> "zoo"
+            POICategory.AQUARIUM -> "aquarium"
+            POICategory.THEME_PARK -> "amusement_park"
+            POICategory.GOVERNMENT -> "government_office"
             POICategory.ATTRACTION -> "tourist_attraction"
+            POICategory.EV_CHARGER -> "electric_vehicle_charging_station"
             else -> "point_of_interest"
         }
     }
@@ -446,16 +479,32 @@ class POIRepositoryImpl @Inject constructor(
     private fun mapGooglePlacesToCategory(types: List<String>?): POICategory {
         return when {
             types == null -> POICategory.ATTRACTION
+            // More specific categories first
+            types.contains("laundry") -> POICategory.LAUNDROMAT
+            types.contains("zoo") -> POICategory.ZOO
+            types.contains("aquarium") -> POICategory.AQUARIUM
+            types.contains("amusement_park") || types.contains("theme_park") -> POICategory.THEME_PARK
+            types.contains("art_gallery") -> POICategory.ART_GALLERY
+            types.contains("government_office") || types.contains("city_hall") || types.contains("courthouse") -> POICategory.GOVERNMENT
+            types.contains("landmark") -> POICategory.LANDMARK
+            // Then existing mappings
             types.contains("park") -> POICategory.PARK
             types.contains("restaurant") -> POICategory.RESTAURANT
             types.contains("cafe") -> POICategory.CAFE
             types.contains("museum") -> POICategory.MUSEUM
+            types.contains("historical_landmark") || types.contains("landmark") -> POICategory.HISTORIC
+            types.contains("scenic_viewpoint") || types.contains("viewpoint") -> POICategory.VIEWPOINT
             types.contains("natural_feature") -> POICategory.BEACH
             types.contains("beach") -> POICategory.BEACH
+            types.contains("lake") -> POICategory.LAKE
+            types.contains("waterfall") -> POICategory.WATERFALL
+            types.contains("hiking_trail") || types.contains("trail") -> POICategory.HIKING
             types.contains("lodging") -> POICategory.HOTEL
             types.contains("hotel") -> POICategory.HOTEL
             types.contains("shopping_mall") -> POICategory.SHOPPING
             types.contains("store") -> POICategory.SHOPPING
+            types.contains("entertainment_venue") || types.contains("theater") || types.contains("cinema") -> POICategory.ENTERTAINMENT
+            types.contains("electric_vehicle_charging_station") -> POICategory.EV_CHARGER
             types.contains("tourist_attraction") -> POICategory.ATTRACTION
             types.contains("point_of_interest") -> POICategory.ATTRACTION
             else -> POICategory.ATTRACTION
@@ -469,6 +518,33 @@ class POIRepositoryImpl @Inject constructor(
         val text = "$title ${extract ?: ""}".lowercase()
 
         return when {
+            // Government buildings
+            text.contains("city hall") ||
+            text.contains("courthouse") ||
+            text.contains("government") ||
+            text.contains("capitol") -> POICategory.GOVERNMENT
+
+            // Zoos and aquariums
+            text.contains("zoo") ||
+            text.contains("wildlife park") -> POICategory.ZOO
+
+            text.contains("aquarium") ||
+            text.contains("marine") -> POICategory.AQUARIUM
+
+            // Theme parks
+            text.contains("theme park") ||
+            text.contains("amusement park") ||
+            text.contains("water park") -> POICategory.THEME_PARK
+
+            // Art galleries
+            text.contains("art gallery") ||
+            text.contains("gallery of art") -> POICategory.ART_GALLERY
+
+            // Laundromats
+            text.contains("laundromat") ||
+            text.contains("laundry") ||
+            text.contains("wash and fold") -> POICategory.LAUNDROMAT
+
             // Parks and natural features
             text.contains("park") ||
             text.contains("garden") ||
@@ -484,10 +560,18 @@ class POIRepositoryImpl @Inject constructor(
 
             // Museums and cultural sites
             text.contains("museum") ||
-            text.contains("gallery") ||
+            text.contains("gallery") -> POICategory.MUSEUM
+
+            // Historic landmarks
             text.contains("historic") ||
             text.contains("monument") ||
-            text.contains("memorial") -> POICategory.MUSEUM
+            text.contains("memorial") -> POICategory.HISTORIC
+
+            // Landmarks (statues, towers, etc.)
+            text.contains("statue") ||
+            text.contains("tower") ||
+            text.contains("bridge") ||
+            text.contains("landmark") -> POICategory.LANDMARK
 
             // Hotels and lodging
             text.contains("hotel") ||
@@ -510,9 +594,47 @@ class POIRepositoryImpl @Inject constructor(
             text.contains("market") ||
             text.contains("shopping") -> POICategory.SHOPPING
 
-            // Default to attraction for everything else
-            else -> POICategory.ATTRACTION
+            // Default to landmark for Wikipedia entries (typically notable places)
+            else -> POICategory.LANDMARK
         }
+    }
+
+    /**
+     * Finds a cached result for a nearby location within the tolerance radius.
+     * Returns null if no nearby cache hit is found.
+     */
+    private fun findNearbyCachedResult(
+        location: Location,
+        radius: Int,
+        toleranceMiles: Double
+    ): List<POI>? {
+        // Check memory cache for nearby locations
+        // Generate potential cache keys for locations within tolerance
+        val latStep = toleranceMiles / 69.0 // Approximate degrees per mile latitude
+        val lonStep = toleranceMiles / (69.0 * Math.cos(Math.toRadians(location.latitude)))
+
+        // Check a 3x3 grid of nearby cache keys
+        for (latOffset in -1..1) {
+            for (lonOffset in -1..1) {
+                val nearbyLat = location.latitude + (latOffset * latStep)
+                val nearbyLon = location.longitude + (lonOffset * lonStep)
+                val nearbyCacheKey = CacheKeyBuilder.poisByLocation(nearbyLat, nearbyLon, radius)
+
+                memoryCache.get<List<POI>>(nearbyCacheKey)?.let { cachedPOIs ->
+                    // Filter POIs to ensure they're actually within the original radius
+                    val filteredPOIs = cachedPOIs.filter { poi ->
+                        val distanceToLocation = poi.location.distanceTo(location)
+                        distanceToLocation <= (radius * 0.000621371) // Convert meters to miles
+                    }
+
+                    if (filteredPOIs.isNotEmpty()) {
+                        return filteredPOIs
+                    }
+                }
+            }
+        }
+
+        return null
     }
 
     companion object {

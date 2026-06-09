@@ -17,9 +17,9 @@ class GetPOIsNearbyUseCase @Inject constructor(
     suspend operator fun invoke(
         location: Location,
         radius: Int = 5000,
-        category: POICategory? = null,
+        categories: Set<POICategory>? = null,
         strategy: CacheStrategy = CacheStrategy.CacheFirst
     ): Result<List<POI>> {
-        return poiRepository.getPOIsNear(location, radius, category, strategy)
+        return poiRepository.getPOIsNear(location, radius, categories, strategy)
     }
 }

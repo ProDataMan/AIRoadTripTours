@@ -155,10 +155,10 @@ struct CommunityTourCard: View {
 
             // Stats
             HStack(spacing: 16) {
-                StatBadge(icon: "map", value: "\(tour.pois.count) POIs")
-                StatBadge(icon: "arrow.left.and.right",
+                CommunityStatBadge(icon: "map", value: "\(tour.pois.count) POIs")
+                CommunityStatBadge(icon: "arrow.left.and.right",
                          value: String(format: "%.0f mi", tour.totalDistance))
-                StatBadge(icon: "clock",
+                CommunityStatBadge(icon: "clock",
                          value: formatDuration(tour.estimatedDuration))
 
                 if tour.difficulty != .moderate {
@@ -224,7 +224,7 @@ struct CommunityTourCard: View {
 }
 
 /// Stat badge component.
-struct StatBadge: View {
+private struct CommunityStatBadge: View {
     let icon: String
     let value: String
 

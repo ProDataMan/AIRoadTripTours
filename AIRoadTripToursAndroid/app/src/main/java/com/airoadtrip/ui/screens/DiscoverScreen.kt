@@ -1,6 +1,7 @@
 package com.airoadtrip.ui.screens
 
 import android.Manifest
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -37,6 +39,7 @@ fun DiscoverScreen(
     onStartTour: () -> Unit,
     onNavigateToTourDetails: (String) -> Unit,
     onProfileClick: () -> Unit,
+    onNavigateToRouteTour: () -> Unit = {},
     viewModel: DiscoverViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -57,10 +60,10 @@ fun DiscoverScreen(
         }
     }
 
-    // Fetch POIs when permissions are granted
+    // Fetch POIs when permissions are granted - REMOVED: User must trigger search explicitly
     LaunchedEffect(locationPermissions.allPermissionsGranted) {
-        if (locationPermissions.allPermissionsGranted && uiState.pois.isEmpty() && !uiState.isLoading) {
-            viewModel.initialize()
+        if (locationPermissions.allPermissionsGranted && !uiState.isLoading) {
+            viewModel.initialize() // Just initialize, don't search
         }
     }
 
@@ -85,6 +88,9 @@ fun DiscoverScreen(
             TopAppBar(
                 title = { Text("Discover") },
                 actions = {
+                    IconButton(onClick = onNavigateToRouteTour) {
+                        Icon(Icons.Default.Explore, contentDescription = "Create Route Tour")
+                    }
                     IconButton(onClick = onProfileClick) {
                         Icon(Icons.Default.Person, contentDescription = "Profile")
                     }
@@ -120,74 +126,89 @@ fun DiscoverScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Location Search Bar
+                    // Location Search Toggle UI
+                    var showLocationSearch by remember { mutableStateOf(false) }
                     var locationQuery by remember { mutableStateOf("") }
-                    OutlinedTextField(
-                        value = locationQuery,
-                        onValueChange = { locationQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search location (e.g., San Francisco, CA)") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Place, contentDescription = "Location")
-                        },
-                        trailingIcon = {
-                            Row {
-                                if (locationQuery.isNotBlank()) {
-                                    IconButton(onClick = { locationQuery = "" }) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear")
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (locationQuery.isNotBlank()) {
-                                            viewModel.searchLocation(locationQuery)
+
+                    if (!showLocationSearch) {
+                        // Default state: Show current location with magnifying glass button
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = "Current search location",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = uiState.searchLocation,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            IconButton(onClick = { showLocationSearch = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = "Search location"
+                                )
+                            }
+                        }
+                    } else {
+                        // Search state: Show search box and search button on same line
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = locationQuery,
+                                onValueChange = { locationQuery = it },
+                                modifier = Modifier.weight(1f),
+                                placeholder = { Text("Enter location...") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Place, contentDescription = "Location")
+                                },
+                                trailingIcon = {
+                                    if (locationQuery.isNotBlank()) {
+                                        IconButton(onClick = { locationQuery = "" }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear")
                                         }
                                     }
-                                ) {
-                                    Icon(Icons.Default.Search, contentDescription = "Search location")
-                                }
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                if (locationQuery.isNotBlank()) {
-                                    viewModel.searchLocation(locationQuery)
-                                }
-                            }
-                        ),
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.medium
-                    )
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        if (locationQuery.isNotBlank()) {
+                                            viewModel.searchLocation(locationQuery)
+                                            showLocationSearch = false
+                                            locationQuery = ""
+                                        }
+                                    }
+                                ),
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.medium
+                            )
 
-                    // Current Location Indicator
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.LocationOn,
-                                contentDescription = "Current search location",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = uiState.searchLocation,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        IconButton(onClick = { viewModel.setSearchLocation(null) }) {
-                            Icon(
-                                imageVector = Icons.Default.MyLocation,
-                                contentDescription = "Use current location"
-                            )
+                            Button(
+                                onClick = {
+                                    if (locationQuery.isNotBlank()) {
+                                        viewModel.searchLocation(locationQuery)
+                                        showLocationSearch = false
+                                        locationQuery = ""
+                                    }
+                                }
+                            ) {
+                                Text("Search")
+                            }
                         }
                     }
                 }
@@ -197,6 +218,10 @@ fun DiscoverScreen(
                     onSearchQueryChange = { viewModel.searchPOIs(it) },
                     selectedCategory = uiState.selectedCategory,
                     onCategorySelected = { viewModel.filterByCategory(it) },
+                    profileCategories = uiState.profileCategories,
+                    selectedCategories = uiState.selectedCategories,
+                    onCategoryToggled = { viewModel.toggleCategorySelection(it) },
+                    onSearchTriggered = { viewModel.searchWithSelectedCategories() },
                     sortBy = uiState.sortBy,
                     onSortSelected = { viewModel.sortPOIs(it) },
                     hasActiveFilters = uiState.searchQuery.isNotBlank() || uiState.selectedCategory != null,
@@ -265,6 +290,10 @@ private fun SearchAndFilterSection(
     onSearchQueryChange: (String) -> Unit,
     selectedCategory: POICategory?,
     onCategorySelected: (POICategory?) -> Unit,
+    profileCategories: Set<POICategory>,
+    selectedCategories: Set<POICategory>,
+    onCategoryToggled: (POICategory) -> Unit,
+    onSearchTriggered: () -> Unit,
     sortBy: SortBy,
     onSortSelected: (SortBy) -> Unit,
     hasActiveFilters: Boolean,
@@ -276,57 +305,90 @@ private fun SearchAndFilterSection(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Filter POIs by name...") },
-            leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = "Search POIs")
-            },
-            trailingIcon = {
-                if (searchQuery.isNotBlank()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium
+        // Category Selection Title
+        Text(
+            text = "Select categories to search",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
         )
 
-        // Category Filters and Sort Row
+        // Category Selection Chips
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(POICategory.values()) { category ->
+                val isSelected = selectedCategories.contains(category)
+                val isProfileCategory = profileCategories.contains(category)
+
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onCategoryToggled(category) },
+                    label = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isProfileCategory) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = "Saved preference",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(category.displayName)
+                        }
+                    },
+                    colors = if (isProfileCategory && !isSelected) {
+                        FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            labelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    } else {
+                        FilterChipDefaults.filterChipColors()
+                    }
+                )
+            }
+        }
+
+        // Search Button
+        Button(
+            onClick = onSearchTriggered,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = selectedCategories.isNotEmpty()
+        ) {
+            Icon(Icons.Default.Search, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Search ${selectedCategories.size} ${if (selectedCategories.size == 1) "Category" else "Categories"}")
+        }
+
+        // Divider
+        Divider()
+
+        // Results filter bar (only shown after search)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Category Filter Chips
-            LazyRow(
+            // Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // All Categories chip
-                item {
-                    FilterChip(
-                        selected = selectedCategory == null,
-                        onClick = { onCategorySelected(null) },
-                        label = { Text("All") }
-                    )
-                }
-
-                // Individual category chips
-                items(POICategory.values()) { category ->
-                    FilterChip(
-                        selected = selectedCategory == category,
-                        onClick = {
-                            onCategorySelected(if (selectedCategory == category) null else category)
-                        },
-                        label = { Text(category.displayName) }
-                    )
-                }
-            }
+                placeholder = { Text("Filter results...") },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = "Filter POIs")
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium
+            )
 
             // Sort Dropdown
             SortDropdown(
@@ -335,7 +397,7 @@ private fun SearchAndFilterSection(
             )
         }
 
-        // Clear Filters Button
+        // Category filter chips for results (legacy - kept for compatibility)
         if (hasActiveFilters) {
             TextButton(
                 onClick = onClearFilters,
@@ -508,39 +570,68 @@ private fun POICard(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Category chip
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = poi.category.displayName,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                        // Category chip
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = poi.category.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+
+                        // Distance indicator
+                        poi.distance?.let { distance ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = String.format("%.1f mi", distance),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
 
-                    // Distance indicator
-                    poi.distance?.let { distance ->
+                    // Rating indicator (matching iOS)
+                    poi.rating?.let { rating ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.LocationOn,
+                                imageVector = Icons.Default.Star,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.tertiary
                             )
                             Text(
-                                text = String.format("%.1f mi", distance),
+                                text = String.format("%.1f", rating.averageRating),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "(${rating.totalRatings})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -614,19 +705,21 @@ private fun EmptyContent() {
             modifier = Modifier.padding(32.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.Explore,
+                imageVector = Icons.Default.Search,
                 contentDescription = null,
                 modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "No points of interest found nearby",
-                style = MaterialTheme.typography.titleMedium
+                text = "Ready to discover",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Try adjusting your location or search radius",
+                text = "Select categories above and press the Search button to find nearby points of interest",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
     }

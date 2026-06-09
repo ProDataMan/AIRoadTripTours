@@ -11,11 +11,16 @@ data class UserProfile(
     @Json(name = "id") val id: String,
     @Json(name = "name") val name: String? = null,
     @Json(name = "interests") val interests: Set<UserInterest> = emptySet(),
+    @Json(name = "preferredCategories") val preferredCategories: Set<POICategory> = emptySet(),
     @Json(name = "homeLocation") val homeLocation: Location? = null,
     @Json(name = "distanceUnit") val distanceUnit: DistanceUnit = DistanceUnit.MILES,
     @Json(name = "voiceSpeed") val voiceSpeed: Float = 1.0f, // 0.5x to 2.0x
     @Json(name = "notificationsEnabled") val notificationsEnabled: Boolean = true,
-    @Json(name = "createdAt") val createdAt: Long = System.currentTimeMillis()
+    @Json(name = "createdAt") val createdAt: Long = System.currentTimeMillis(),
+    @Json(name = "tokenBalance") val tokenBalance: Int = 100,
+    @Json(name = "totalTokensEarned") val totalTokensEarned: Int = 100,
+    @Json(name = "totalTokensSpent") val totalTokensSpent: Int = 0,
+    @Json(name = "isAdmin") val isAdmin: Boolean = false // Admin access flag
 ) {
     /**
      * Returns whether the profile is complete (has name and at least one interest).
@@ -27,6 +32,42 @@ data class UserProfile(
      */
     fun formattedInterests(): String {
         return interests.joinToString(", ") { it.displayName }
+    }
+
+    /**
+     * Returns preferred POI categories for filtering.
+     * Uses explicitly selected categories if available, otherwise derives from interests.
+     */
+    fun getPreferredPOICategories(): Set<POICategory> {
+        return if (preferredCategories.isNotEmpty()) {
+            preferredCategories
+        } else {
+            interests.flatMap { it.toPOICategories() }.toSet()
+        }
+    }
+
+    /**
+     * Awards tokens to the user for completing a reward action.
+     */
+    fun awardTokens(amount: Int, reason: String): UserProfile {
+        return copy(
+            tokenBalance = tokenBalance + amount,
+            totalTokensEarned = totalTokensEarned + amount
+        )
+    }
+
+    /**
+     * Spends tokens from the user's balance.
+     * @throws TokenError.InsufficientBalance if balance is insufficient
+     */
+    fun spendTokens(amount: Int): UserProfile {
+        require(tokenBalance >= amount) {
+            "Insufficient token balance. Required: $amount, Available: $tokenBalance"
+        }
+        return copy(
+            tokenBalance = tokenBalance - amount,
+            totalTokensSpent = totalTokensSpent + amount
+        )
     }
 }
 
@@ -53,6 +94,22 @@ enum class UserInterest(val displayName: String, val description: String) {
         }
 
         fun all(): List<UserInterest> = values().toList()
+    }
+
+    /**
+     * Maps this interest to relevant POI categories.
+     */
+    fun toPOICategories(): List<POICategory> {
+        return when (this) {
+            HISTORY -> listOf(POICategory.HISTORIC, POICategory.MUSEUM, POICategory.LANDMARK)
+            ARCHITECTURE -> listOf(POICategory.HISTORIC, POICategory.MUSEUM, POICategory.LANDMARK)
+            NATURE -> listOf(POICategory.PARK, POICategory.BEACH, POICategory.LAKE, POICategory.WATERFALL, POICategory.HIKING, POICategory.VIEWPOINT)
+            FOOD -> listOf(POICategory.RESTAURANT, POICategory.CAFE)
+            ART_CULTURE -> listOf(POICategory.MUSEUM, POICategory.ART_GALLERY, POICategory.ENTERTAINMENT, POICategory.LANDMARK)
+            SCIENCE_TECH -> listOf(POICategory.MUSEUM, POICategory.AQUARIUM, POICategory.ZOO)
+            LOCAL_STORIES -> listOf(POICategory.LANDMARK, POICategory.HISTORIC, POICategory.MUSEUM)
+            PHOTOGRAPHY -> listOf(POICategory.VIEWPOINT, POICategory.BEACH, POICategory.PARK, POICategory.LAKE, POICategory.WATERFALL, POICategory.LANDMARK)
+        }
     }
 }
 

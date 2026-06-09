@@ -17,7 +17,9 @@ public class LocationService: NSObject, ObservableObject {
         locationManager.distanceFilter = 100 // Update every 100 meters
         locationManager.allowsBackgroundLocationUpdates = true
         locationManager.pausesLocationUpdatesAutomatically = false
+        #if os(iOS)
         locationManager.showsBackgroundLocationIndicator = true
+        #endif
     }
 
     public func requestLocationPermission() {

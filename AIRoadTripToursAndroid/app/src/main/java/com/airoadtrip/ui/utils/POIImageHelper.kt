@@ -27,9 +27,16 @@ object POIImageHelper {
             POICategory.HIKING -> Icons.Default.Hiking
             POICategory.VIEWPOINT -> Icons.Default.Landscape
             POICategory.HOTEL -> Icons.Default.Hotel
+            POICategory.LAUNDROMAT -> Icons.Default.LocalLaundryService
             POICategory.EV_CHARGER -> Icons.Default.EvStation
             POICategory.SHOPPING -> Icons.Default.ShoppingBag
             POICategory.ENTERTAINMENT -> Icons.Default.TheaterComedy
+            POICategory.LANDMARK -> Icons.Default.AccountBalance
+            POICategory.ART_GALLERY -> Icons.Default.Museum
+            POICategory.ZOO -> Icons.Default.Pets
+            POICategory.AQUARIUM -> Icons.Default.WaterDrop
+            POICategory.THEME_PARK -> Icons.Default.Attractions
+            POICategory.GOVERNMENT -> Icons.Default.AccountBalance
         }
     }
 

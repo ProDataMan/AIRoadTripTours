@@ -39,6 +39,9 @@ public final class AudioTourManager {
     #endif
     private let proximityMonitor = ProximityMonitor()
     private let imageService = POIImageService()
+    private let navigationService = NavigationService()
+    private let geofencingManager = GeofencingManager()
+    private let routeAdherenceMonitor = RouteAdherenceMonitor()
 
     public var currentNarration: Narration?
     public var playbackState: NarrationPlaybackState = .idle
@@ -46,6 +49,13 @@ public final class AudioTourManager {
     public var isPrepared = false
     public var isMonitoring = false
     public var poisReadyForMap = false  // New flag to signal POIs are loaded
+
+    // Navigation state
+    public var routeSegments: [NavigationRouteSegment] = []
+    public var trafficDelayMinutes: Int = 0
+    public var etaToNextPOI: TimeInterval?
+    public var geofencingActive = false
+    public var routeAdherenceStatus: RouteAdherenceStatus?
 
     public var currentPOIs: [POI] = [] {
         didSet {
@@ -84,6 +94,9 @@ public final class AudioTourManager {
 
     public init(tourHistoryStorage: TourHistoryStorage? = nil) {
         self.tourHistoryStorage = tourHistoryStorage
+
+        // Set self as geofencing delegate
+        geofencingManager.delegate = self
     }
 
     // MARK: - Tour Control
@@ -96,7 +109,6 @@ public final class AudioTourManager {
         await stopTour()
 
         isGenerating = true
-        currentPOIs = pois
         self.userInterests = userInterests
 
         // Initialize tour tracking
@@ -104,7 +116,10 @@ public final class AudioTourManager {
         tourName = pois.count == 1 ? pois[0].name : "\(pois.count) POI Tour"
         routeCoordinates = []
 
-        // Create sessions immediately (before async image loading)
+        // Set currentPOIs immediately for map display
+        currentPOIs = pois
+
+        // Create sessions immediately
         sessions = pois.map { poi in
             NarrationSession(poi: poi)
         }
@@ -113,26 +128,84 @@ public final class AudioTourManager {
         poisReadyForMap = true
         print("🗺️ ✅ POIs and sessions ready for map display")
 
-        // Load images for all POIs in parallel (async, can happen in background)
-        await loadImagesForPOIs(pois)
-
         currentSessionIndex = 0
         isPrepared = true
         playbackState = .preparing
         isGenerating = false
 
-        print("✅ Tour prepared with \(pois.count) POIs")
+        print("✅ Tour prepared with \(pois.count) POIs (showing immediately, enrichment will happen later if needed)")
 
-        // Return the data directly instead of relying on property reads
-        return (currentPOIs, sessions)
+        // Start background enrichment and image loading (optional, improves quality but not required)
+        Task.detached { [weak self] in
+            guard let self = self else { return }
+
+            // Only enrich if xAI is configured
+            if ServiceConfiguration.isXAIConfigured {
+                let enrichmentService = POIDescriptionEnrichmentService()
+                let enrichedPOIs = await enrichmentService.enrichPOIs(pois)
+                print("✅ Background POI enrichment complete")
+
+                // Update currentPOIs with enriched versions (doesn't affect tour flow)
+                await MainActor.run {
+                    self.currentPOIs = enrichedPOIs
+                }
+            }
+
+            // Load images in background (optional, improves experience)
+            await self.loadImagesForPOIs(pois)
+        }
+
+        // Return the data directly
+        return (pois, sessions)
     }
 
     /// Prepares the tour and plays welcome introduction (convenience method).
     /// Playback will start automatically when first POI is nearby.
+    /// Generates detail narrations in background for all POIs.
     public func startTour(pois: [POI], userInterests: Set<UserInterest>) async {
         let (preparedPOIs, preparedSessions) = await prepareTour(pois: pois, userInterests: userInterests)
+
+        // Calculate routes with traffic data
+        if let userLocation = routeCoordinates.last ?? pois.first?.location {
+            await calculateTourRoute(from: userLocation, pois: pois)
+        }
+
+        // Setup geofencing for automatic narration triggers
+        await setupGeofencing(pois: pois)
+
+        // Generate detail narrations in background
+        generateDetailNarrationsInBackground(pois: pois, userInterests: userInterests)
+
         print("🔊 Playing welcome introduction...")
         await playWelcomeIntroduction(poiCount: preparedPOIs.count, sessionsToIntroduce: preparedSessions)
+    }
+
+    /// Generates detail narrations for all POIs in the background.
+    /// This runs concurrently and doesn't block UI or tour introduction.
+    private func generateDetailNarrationsInBackground(pois: [POI], userInterests: Set<UserInterest>) {
+        Task.detached {
+            print("📝 Generating detail narrations for \(pois.count) POIs in background...")
+
+            let xaiService = XAIService()
+
+            for (index, poi) in pois.enumerated() {
+                do {
+                    let previousPOIs = index > 0 ? Array(pois[0..<index]) : []
+                    let distanceFromPrevious = index > 0 ? pois[index - 1].location.distance(to: poi.location) : nil
+
+                    let narration = try await xaiService.generatePOINarration(
+                        for: poi,
+                        previousPOIs: previousPOIs,
+                        userInterests: userInterests,
+                        distanceFromPrevious: distanceFromPrevious
+                    )
+                    print("✅ Detail narration generated for \(poi.name)")
+                    // Store in narration session or cache for later use
+                } catch {
+                    print("❌ Failed to generate detail narration for \(poi.name): \(error)")
+                }
+            }
+        }
     }
 
     /// Starts monitoring user location and triggers narrations based on proximity.
@@ -212,11 +285,78 @@ public final class AudioTourManager {
         }
     }
 
+    // MARK: - Navigation Integration
+
+    /// Calculates route for the entire tour with traffic-aware ETAs.
+    private func calculateTourRoute(from startLocation: GeoLocation, pois: [POI]) async {
+        #if canImport(MapKit)
+        do {
+            let segments = try await navigationService.getMultiStopRoute(
+                from: startLocation,
+                waypoints: pois
+            )
+
+            routeSegments = segments
+            // TODO: Calculate traffic delay when RouteInfo includes traffic data
+            trafficDelayMinutes = 0
+
+            print("✅ Route calculated: \(segments.count) segments, \(trafficDelayMinutes)min traffic delay")
+        } catch {
+            print("⚠️ Route calculation failed: \(error.localizedDescription)")
+        }
+        #endif
+    }
+
+    /// Sets up geofencing for automatic POI narration triggers.
+    private func setupGeofencing(pois: [POI]) async {
+        do {
+            try geofencingManager.setupGeofencesForTour(pois: pois)
+            geofencingActive = true
+            print("✅ Geofencing setup complete for \(pois.count) POIs")
+        } catch {
+            print("⚠️ Geofencing setup failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Navigates to a specific POI using Apple Maps.
+    public func navigateToPOI(_ poi: POI) {
+        #if canImport(MapKit)
+        Task {
+            do {
+                _ = await navigationService.navigate(to: poi)
+                print("✅ Launched navigation to \(poi.name)")
+            } catch {
+                print("⚠️ Failed to launch navigation: \(error.localizedDescription)")
+            }
+        }
+        #endif
+    }
+
+    /// Recalculates route from current location.
+    public func recalculateRoute(from currentLocation: GeoLocation) async {
+        await calculateTourRoute(from: currentLocation, pois: currentPOIs)
+    }
+
     // MARK: - Proximity Monitoring
 
     private func checkProximityAndTrigger(userLocation: GeoLocation, speed: Double?) async {
         // Record route coordinate
         routeCoordinates.append(userLocation)
+
+        // Check route adherence if we have a planned route
+        if let currentRoute = routeSegments.first?.routeInfo {
+            let adherenceStatus = await routeAdherenceMonitor.checkRouteAdherence(
+                currentLocation: userLocation,
+                plannedRoute: currentRoute
+            )
+
+            routeAdherenceStatus = adherenceStatus
+
+            // Log significant deviations
+            if case .significantDeviation(let distance, _, _) = adherenceStatus {
+                print("📍 User significantly off route: \(String(format: "%.2f", distance)) miles")
+            }
+        }
 
         guard currentSessionIndex < sessions.count else {
             // Tour completed - all POIs visited
@@ -226,6 +366,23 @@ public final class AudioTourManager {
         }
 
         var session = sessions[currentSessionIndex]
+
+        // Calculate traffic-aware ETA to next POI
+        do {
+            etaToNextPOI = try await proximityMonitor.calculateTrafficAwareETA(
+                from: userLocation,
+                to: session.poi,
+                currentSpeed: speed,
+                using: navigationService
+            )
+        } catch {
+            // Fallback to basic ETA if traffic data unavailable
+            etaToNextPOI = await proximityMonitor.estimatedTimeToArrival(
+                from: userLocation,
+                to: session.poi,
+                currentSpeed: speed
+            )
+        }
 
         // Update proximity info
         await proximityMonitor.updateSession(&session, currentLocation: userLocation, currentSpeed: speed)
@@ -346,8 +503,29 @@ public final class AudioTourManager {
         do {
             playbackState = .playing
 
-            // Generate welcome message content
-            let welcomeContent = generateWelcomeContent()
+            // Generate AI-powered welcome message if xAI is configured, otherwise use fallback
+            let welcomeContent: String
+            let source: String
+
+            if ServiceConfiguration.isXAIConfigured {
+                let xaiService = XAIService()
+                do {
+                    welcomeContent = try await xaiService.generateTourIntroduction(
+                        tourName: tourName,
+                        pois: currentPOIs,
+                        userInterests: userInterests
+                    )
+                    source = "xAI Grok-4"
+                    print("✅ Generated AI tour introduction")
+                } catch {
+                    print("⚠️ xAI intro generation failed: \(error.localizedDescription). Using fallback.")
+                    welcomeContent = generateWelcomeContent()
+                    source = "System"
+                }
+            } else {
+                welcomeContent = generateWelcomeContent()
+                source = "System"
+            }
 
             // Create welcome narration
             let welcomeNarration = Narration(
@@ -357,7 +535,7 @@ public final class AudioTourManager {
                 title: "Welcome to AI Road Trip Tours",
                 content: welcomeContent,
                 durationSeconds: Double(welcomeContent.count) / 15.0, // ~15 chars per second speech rate
-                source: "System"
+                source: source
             )
 
             currentNarration = welcomeNarration
@@ -434,13 +612,51 @@ public final class AudioTourManager {
             // Wait for zoom animation to complete
             try await Task.sleep(for: .seconds(1.5))
 
-            // Create introduction narration for this POI
-            var poiIntro = "Stop number \(index + 1): \(poi.name). "
-            poiIntro += "\(poi.category.rawValue). "
+            // Calculate distance from previous POI or start
+            let distanceFromPrevious: Double?
+            let distanceFromStart: Double?
 
-            if let description = poi.description, !description.isEmpty {
-                let briefDesc = String(description.prefix(150))
-                poiIntro += "\(briefDesc). "
+            if index == 0 {
+                distanceFromPrevious = nil
+                distanceFromStart = session.distanceToPOI
+            } else {
+                let previousPOI = sessions[index - 1].poi
+                distanceFromPrevious = poi.location.distance(to: previousPOI.location)
+                distanceFromStart = nil
+            }
+
+            // Try to generate engaging summary with xAI
+            var poiIntro: String
+            if ServiceConfiguration.isXAIConfigured {
+                let xaiService = XAIService()
+                do {
+                    poiIntro = try await xaiService.generatePOISummary(
+                        for: poi,
+                        distanceFromPrevious: distanceFromPrevious,
+                        distanceFromStart: distanceFromStart,
+                        sequenceNumber: index + 1
+                    )
+                    print("✅ Generated xAI summary for POI \(poi.name)")
+                } catch {
+                    print("⚠️ xAI summary failed for \(poi.name): \(error.localizedDescription). Using fallback.")
+                    // Fallback to basic introduction
+                    poiIntro = "Stop number \(index + 1): \(poi.name). "
+                    poiIntro += "\(poi.category.rawValue). "
+
+                    if let description = poi.description, !description.isEmpty {
+                        let briefDesc = String(description.prefix(150))
+                        poiIntro += "\(briefDesc). "
+                    }
+                }
+            } else {
+                // Fallback when xAI not configured
+                poiIntro = "Stop number \(index + 1): \(poi.name). "
+                poiIntro += "\(poi.category.rawValue). "
+
+                if let description = poi.description, !description.isEmpty {
+                    let briefDesc = String(description.prefix(150))
+                    poiIntro += "\(briefDesc). "
+                }
             }
 
             let poiNarration = Narration(
@@ -450,7 +666,7 @@ public final class AudioTourManager {
                 title: "POI Introduction",
                 content: poiIntro,
                 durationSeconds: Double(poiIntro.count) / 15.0,
-                source: "System"
+                source: ServiceConfiguration.isXAIConfigured ? "xAI Grok-4" : "System"
             )
 
             currentNarration = poiNarration
@@ -486,56 +702,69 @@ public final class AudioTourManager {
         """
     }
 
-    private func generateTourOverview() -> String {
+    private func generateTourOverview() async -> String {
         guard !sessions.isEmpty else {
             return "Your tour is ready. Start driving to begin exploring!"
         }
 
-        var overview = "Today's tour includes \(sessions.count) fascinating destination\(sessions.count == 1 ? "" : "s"). "
+        var overview = "Today's tour includes \(sessions.count) fascinating destination\(sessions.count == 1 ? "" : "s"). Let me give you a preview of what's ahead.\n\n"
 
-        // List each POI with brief summary
+        // Try to use xAI to generate engaging summaries for each POI
+        let xaiService = XAIService()
+
+        // Generate summaries for each POI
         for (index, session) in sessions.enumerated() {
             let poi = session.poi
-            let number = index + 1
+            let sequenceNumber = index + 1
 
-            overview += "Stop number \(number): \(poi.name). "
+            // Calculate distance from previous POI or start
+            let distanceFromPrevious: Double?
+            let distanceFromStart: Double?
 
-            // Add category context
-            overview += "\(poi.category.rawValue). "
+            if index == 0 {
+                distanceFromPrevious = nil
+                distanceFromStart = session.distanceToPOI
+            } else {
+                let previousPOI = sessions[index - 1].poi
+                distanceFromPrevious = poi.location.distance(to: previousPOI.location)
+                distanceFromStart = nil
+            }
+
+            // Try xAI first for engaging summary
+            if ServiceConfiguration.isXAIConfigured {
+                do {
+                    let summary = try await xaiService.generatePOISummary(
+                        for: poi,
+                        distanceFromPrevious: distanceFromPrevious,
+                        distanceFromStart: distanceFromStart,
+                        sequenceNumber: sequenceNumber
+                    )
+                    overview += summary + "\n\n"
+                    continue
+                } catch {
+                    print("⚠️ xAI summary failed for \(poi.name): \(error.localizedDescription). Using fallback.")
+                }
+            }
+
+            // Fallback: Basic summary
+            overview += "Stop \(sequenceNumber): \(poi.name). "
+
+            if let distance = distanceFromPrevious {
+                overview += String(format: "About %.1f miles from the previous stop. ", distance)
+            } else if let distance = distanceFromStart {
+                overview += String(format: "About %.1f miles from the starting point. ", distance)
+            }
 
             // Add brief description if available
             if let description = poi.description, !description.isEmpty {
-                let briefDesc = String(description.prefix(150))
+                let briefDesc = String(description.prefix(100))
                 overview += "\(briefDesc). "
             }
+
+            overview += "\n\n"
         }
 
-        // Add navigation timing estimates
-        overview += "\n\nHere's what to expect for travel times: "
-
-        for (index, session) in sessions.enumerated() {
-            let number = index + 1
-
-            // Estimate times (in real implementation, use actual navigation data)
-            let travelTime = estimateTravelTime(to: session, fromPreviousIndex: index - 1)
-            let tourDuration = estimateTourDuration(for: session)
-
-            if index == 0 {
-                let minutes = Int(travelTime / 60)
-                overview += "We'll arrive at our first stop, \(session.poi.name), in approximately \(minutes) minute\(minutes == 1 ? "" : "s"). "
-                overview += "The tour of that area will take about \(Int(tourDuration / 60)) minutes. "
-            } else if index < sessions.count - 1 {
-                let minutes = Int(travelTime / 60)
-                let nextMinutes = Int(estimateTravelTime(to: sessions[index + 1], fromPreviousIndex: index) / 60)
-                overview += "Then, after \(minutes) minute\(minutes == 1 ? "" : "s") of driving, we'll reach \(session.poi.name) for about \(Int(tourDuration / 60)) minutes. "
-            } else {
-                // Last stop
-                let minutes = Int(travelTime / 60)
-                overview += "Finally, we'll arrive at our last destination, \(session.poi.name), after \(minutes) more minute\(minutes == 1 ? "" : "s") of travel. "
-            }
-        }
-
-        overview += "\n\nSit back, relax, and enjoy the journey. The narration will begin automatically as you approach each destination. Safe travels!"
+        overview += "Sit back, relax, and enjoy the journey. The narration will begin automatically as you approach each destination. Safe travels!"
 
         return overview
     }
@@ -752,5 +981,88 @@ public final class AudioTourManager {
 
         storage.addEntry(entry)
         print("✅ Tour recorded: \(name), \(poisVisited) POIs, \(String(format: "%.1f", totalDistance)) miles, \(durationMinutes) minutes")
+    }
+}
+
+// MARK: - Geofencing Delegate
+
+extension AudioTourManager: GeofencingManagerDelegate {
+
+    /// Called when user enters a geofence zone.
+    public func geofencingManager(_ manager: GeofencingManager, didEnterZone zoneType: String, forPOI poiId: String) {
+        print("📍 Geofence trigger: Entered \(zoneType) zone for POI \(poiId)")
+
+        // Find the POI and its session
+        guard let poi = currentPOIs.first(where: { $0.id.uuidString == poiId }),
+              let sessionIndex = sessions.firstIndex(where: { $0.poi.id == poi.id }) else {
+            print("⚠️ POI not found for geofence: \(poiId)")
+            return
+        }
+
+        // Only trigger if this is the current or next POI in sequence
+        guard sessionIndex >= currentSessionIndex else {
+            print("⚠️ Skipping geofence for POI \(sessionIndex) - already passed (current: \(currentSessionIndex))")
+            return
+        }
+
+        // Update to this POI if it's next in sequence
+        if sessionIndex > currentSessionIndex {
+            currentSessionIndex = sessionIndex
+        }
+
+        var session = sessions[sessionIndex]
+
+        // Trigger appropriate narration based on zone type
+        Task {
+            switch zoneType {
+            case "teaser":
+                if !session.teaserPlayed {
+                    session.currentPhase = .approaching
+                    sessions[sessionIndex] = session
+                    await playTeaserNarration(for: session)
+                }
+
+            case "detailed":
+                if !session.detailedPlayed && session.userWantsMore == true {
+                    session.currentPhase = .detailed
+                    sessions[sessionIndex] = session
+                    await playDetailedNarration(for: session)
+                }
+
+            case "arrival":
+                if !session.arrivalPromptPlayed {
+                    session.currentPhase = .arrival
+                    sessions[sessionIndex] = session
+                    await playArrivalPrompt(for: session)
+                }
+
+            default:
+                break
+            }
+        }
+    }
+
+    /// Called when user exits a geofence zone.
+    public func geofencingManager(_ manager: GeofencingManager, didExitZone zoneType: String, forPOI poiId: String) {
+        print("📍 Geofence trigger: Exited \(zoneType) zone for POI \(poiId)")
+
+        // Find the POI and its session
+        guard let poi = currentPOIs.first(where: { $0.id.uuidString == poiId }),
+              let sessionIndex = sessions.firstIndex(where: { $0.poi.id == poi.id }) else {
+            return
+        }
+
+        // Handle exit events
+        if zoneType == "exit" {
+            var session = sessions[sessionIndex]
+            session.currentPhase = .passed
+            sessions[sessionIndex] = session
+
+            // Move to next POI if this was the current one
+            if sessionIndex == currentSessionIndex {
+                currentSessionIndex += 1
+                print("🎯 User passed POI \(poi.name), moving to next")
+            }
+        }
     }
 }

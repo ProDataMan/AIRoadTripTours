@@ -36,7 +36,9 @@ class DiscoverViewModel @Inject constructor(
     private val getPOIsNearbyUseCase: GetPOIsNearbyUseCase,
     private val createTourUseCase: CreateTourUseCase,
     private val tourRepository: com.airoadtrip.domain.repository.TourRepository,
+    private val userProfileRepository: com.airoadtrip.domain.repository.UserProfileRepository,
     private val locationService: com.airoadtrip.domain.service.LocationService,
+    private val aiService: com.airoadtrip.domain.repository.AIService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -44,11 +46,27 @@ class DiscoverViewModel @Inject constructor(
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
 
     /**
-     * Initializes the discover screen by getting current location and fetching nearby POIs.
+     * Initializes the discover screen by getting current location and loading user preferences.
+     * Does NOT automatically search - user must trigger search explicitly.
      */
     fun initialize() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
+
+            // Load user profile to get preferred categories
+            val preferredCategories = mutableSetOf<com.airoadtrip.core.models.POICategory>()
+            var homeLocation: Location? = null
+
+            userProfileRepository.getProfile().fold(
+                onSuccess = { profile ->
+                    preferredCategories.addAll(profile.getPreferredPOICategories())
+                    homeLocation = profile.homeLocation
+                    Log.d("DiscoverViewModel", "Loaded ${preferredCategories.size} preferred categories from profile")
+                },
+                onFailure = { error ->
+                    Log.w("DiscoverViewModel", "Failed to load profile: ${error.message}")
+                }
+            )
 
             val location = locationService.getCurrentLocation()
             if (location == null) {
@@ -65,10 +83,43 @@ class DiscoverViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     currentLocation = location,
-                    searchLocation = locationName
+                    searchLocation = locationName,
+                    profileCategories = preferredCategories,
+                    selectedCategories = preferredCategories, // Auto-select saved categories
+                    isLoading = false
                 )
             }
-            fetchNearbyPOIs(location)
+            // DO NOT call fetchNearbyPOIs - user must press search button
+
+            // Pre-warm cache for home location if set and different from current location
+            if (homeLocation != null && preferredCategories.isNotEmpty()) {
+                val savedHomeLocation = homeLocation // Create immutable reference for closure
+                val distanceToHome = location.distanceTo(savedHomeLocation)
+                if (distanceToHome > 5.0) { // More than 5 miles away from home
+                    prewarmCacheForLocation(savedHomeLocation, preferredCategories)
+                }
+            }
+        }
+    }
+
+    /**
+     * Pre-warms the cache by fetching POIs for a location in the background.
+     * This runs with low priority and doesn't affect UI.
+     */
+    private fun prewarmCacheForLocation(location: Location, categories: Set<com.airoadtrip.core.models.POICategory>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            Log.d("DiscoverViewModel", "Pre-warming cache for home location...")
+            try {
+                getPOIsNearbyUseCase(
+                    location = location,
+                    radius = 40234, // 25 miles in meters
+                    categories = categories,
+                    strategy = com.airoadtrip.domain.repository.CacheStrategy.NetworkOnly
+                )
+                Log.d("DiscoverViewModel", "✅ Cache pre-warmed successfully")
+            } catch (e: Exception) {
+                Log.w("DiscoverViewModel", "Cache pre-warming failed (non-critical)", e)
+            }
         }
     }
 
@@ -189,8 +240,9 @@ class DiscoverViewModel @Inject constructor(
      */
     fun fetchNearbyPOIs(
         location: Location,
-        radiusMiles: Double = 50.0,
-        interests: List<String>? = null
+        radiusMiles: Double = 25.0,
+        interests: List<String>? = null,
+        categories: Set<com.airoadtrip.core.models.POICategory>? = null
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -200,7 +252,8 @@ class DiscoverViewModel @Inject constructor(
 
             getPOIsNearbyUseCase(
                 location = location,
-                radius = radiusMeters
+                radius = radiusMeters,
+                categories = categories
             ).fold(
                 onSuccess = { pois ->
                     // Sort by distance before storing
@@ -228,8 +281,11 @@ class DiscoverViewModel @Inject constructor(
 
     /**
      * Toggles POI selection for tour creation.
+     * Automatically generates tour summary narration when first POI is selected.
      */
     fun togglePOISelection(poi: POI) {
+        val previousCount = _uiState.value.selectedPOIs.size
+
         _uiState.update { state ->
             val selectedPOIs = state.selectedPOIs.toMutableList()
             if (selectedPOIs.contains(poi)) {
@@ -238,6 +294,50 @@ class DiscoverViewModel @Inject constructor(
                 selectedPOIs.add(poi)
             }
             state.copy(selectedPOIs = selectedPOIs)
+        }
+
+        // Generate tour summary narration when first POI is selected
+        val newCount = _uiState.value.selectedPOIs.size
+        if (previousCount == 0 && newCount == 1) {
+            generateTourSummaryNarration()
+        }
+    }
+
+    /**
+     * Generates tour summary narration in the background.
+     * Called automatically when the first POI is selected.
+     */
+    private fun generateTourSummaryNarration() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val selectedPOIs = _uiState.value.selectedPOIs
+            if (selectedPOIs.isEmpty()) return@launch
+
+            Log.d("DiscoverViewModel", "Generating tour summary narration for ${selectedPOIs.size} POI(s)...")
+
+            // Get user interests for narration context
+            val userInterests = mutableListOf<String>()
+            userProfileRepository.getProfile().fold(
+                onSuccess = { profile ->
+                    userInterests.addAll(profile.interests.map { it.name })
+                },
+                onFailure = { /* Continue without interests */ }
+            )
+
+            // Generate tour introduction narration
+            when (val result = aiService.generateTourIntroduction(
+                tourName = null,
+                pois = selectedPOIs,
+                userInterests = userInterests.ifEmpty { null }
+            )) {
+                is com.airoadtrip.core.utils.Result.Success -> {
+                    Log.d("DiscoverViewModel", "Tour summary narration generated successfully")
+                    // Store in tour repository cache or state for later use
+                }
+                is com.airoadtrip.core.utils.Result.Error -> {
+                    Log.e("DiscoverViewModel", "Failed to generate tour summary narration", result.exception)
+                }
+                is com.airoadtrip.core.utils.Result.Loading -> { /* Ignore */ }
+            }
         }
     }
 
@@ -372,21 +472,95 @@ class DiscoverViewModel @Inject constructor(
 
     /**
      * Sets a tour as active in the repository (called before navigating to TourScreen).
+     * Generates detail narrations for all POIs in the background.
      */
     fun setActiveTourAndNavigate(tour: Tour) {
         viewModelScope.launch {
             tourRepository.setActiveTour(tour)
+            // Generate detail narrations in background
+            generateDetailNarrationsInBackground(tour)
         }
     }
 
     /**
      * Starts a tour by setting it as active and preparing for navigation.
+     * Generates detail narrations for all POIs in the background.
      */
     fun startTour(tour: Tour) {
         viewModelScope.launch {
             tourRepository.setActiveTour(tour)
             _uiState.update { it.copy(tourToStart = tour) }
+            // Generate detail narrations in background
+            generateDetailNarrationsInBackground(tour)
         }
+    }
+
+    /**
+     * Generates detail narrations for all POIs in the tour in the background.
+     * This runs concurrently and doesn't block UI or navigation.
+     */
+    private fun generateDetailNarrationsInBackground(tour: Tour) {
+        viewModelScope.launch(Dispatchers.IO) {
+            Log.d("DiscoverViewModel", "Generating detail narrations for ${tour.pois.size} POIs in background...")
+
+            // Get user interests for narration context
+            val userInterests = mutableListOf<String>()
+            userProfileRepository.getProfile().fold(
+                onSuccess = { profile ->
+                    userInterests.addAll(profile.interests.map { it.name })
+                },
+                onFailure = { /* Continue without interests */ }
+            )
+
+            // Generate narrations for each POI in parallel
+            tour.pois.forEachIndexed { index, poi ->
+                launch {
+                    val previousPOIs = if (index > 0) tour.pois.subList(0, index) else emptyList()
+                    val distanceFromPrevious = if (index > 0) {
+                        calculateDistance(tour.pois[index - 1].location, poi.location)
+                    } else null
+
+                    when (val result = aiService.generatePOINarration(
+                        poi = poi,
+                        context = com.airoadtrip.domain.repository.AIContext(
+                            previousPOIs = previousPOIs,
+                            userInterests = userInterests.ifEmpty { null },
+                            distanceFromPrevious = distanceFromPrevious
+                        ),
+                        style = com.airoadtrip.domain.repository.AIStyle.EDUCATIONAL
+                    )) {
+                        is com.airoadtrip.core.utils.Result.Success -> {
+                            Log.d("DiscoverViewModel", "Detail narration generated for ${poi.name}")
+                            // Store in narration cache or tour repository
+                        }
+                        is com.airoadtrip.core.utils.Result.Error -> {
+                            Log.e("DiscoverViewModel", "Failed to generate detail narration for ${poi.name}", result.exception)
+                        }
+                        is com.airoadtrip.core.utils.Result.Loading -> { /* Ignore */ }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Calculates distance in miles between two locations.
+     */
+    private fun calculateDistance(from: com.airoadtrip.core.models.Location, to: com.airoadtrip.core.models.Location): Double {
+        val earthRadius = 3958.8 // Earth radius in miles
+
+        val lat1 = Math.toRadians(from.latitude)
+        val lat2 = Math.toRadians(to.latitude)
+        val deltaLat = Math.toRadians(to.latitude - from.latitude)
+        val deltaLon = Math.toRadians(to.longitude - from.longitude)
+
+        val a = Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
+                Math.cos(lat1) * Math.cos(lat2) *
+                Math.sin(deltaLon / 2) * Math.sin(deltaLon / 2)
+
+        val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+
+        return earthRadius * c
     }
 
     /**
@@ -423,6 +597,64 @@ class DiscoverViewModel @Inject constructor(
     }
 
     /**
+     * Toggles category selection for POI search filtering.
+     */
+    fun toggleCategorySelection(category: com.airoadtrip.core.models.POICategory) {
+        _uiState.update { state ->
+            val selectedCategories = state.selectedCategories.toMutableSet()
+            if (selectedCategories.contains(category)) {
+                selectedCategories.remove(category)
+            } else {
+                selectedCategories.add(category)
+            }
+            state.copy(selectedCategories = selectedCategories)
+        }
+    }
+
+    /**
+     * Saves current category selections to user profile.
+     */
+    fun saveCategoryPreferences() {
+        viewModelScope.launch {
+            val selectedCategories = _uiState.value.selectedCategories
+            userProfileRepository.getProfile().fold(
+                onSuccess = { profile ->
+                    val updatedProfile = profile.copy(preferredCategories = selectedCategories)
+                    userProfileRepository.saveProfile(updatedProfile)
+                    Log.d("DiscoverViewModel", "Saved ${selectedCategories.size} category preferences to profile")
+                },
+                onFailure = { error ->
+                    Log.e("DiscoverViewModel", "Failed to save category preferences", error)
+                }
+            )
+        }
+    }
+
+    /**
+     * Triggers POI search with currently selected categories.
+     * User must call this explicitly via search button.
+     */
+    fun searchWithSelectedCategories() {
+        val location = _uiState.value.currentLocation
+        if (location == null) {
+            _uiState.update { it.copy(error = "Location not available") }
+            return
+        }
+
+        val selectedCategories = _uiState.value.selectedCategories
+        if (selectedCategories.isEmpty()) {
+            _uiState.update { it.copy(error = "Please select at least one category") }
+            return
+        }
+
+        // Save preferences for next time
+        saveCategoryPreferences()
+
+        // Trigger search with selected categories
+        fetchNearbyPOIs(location, categories = selectedCategories)
+    }
+
+    /**
      * Clears error state.
      */
     fun clearError() {
@@ -448,6 +680,8 @@ data class DiscoverUiState(
     val selectedPOIs: List<POI> = emptyList(),
     val currentLocation: Location? = null,
     val searchLocation: String = "Current Location",
+    val profileCategories: Set<com.airoadtrip.core.models.POICategory> = emptySet(), // Categories from user profile
+    val selectedCategories: Set<com.airoadtrip.core.models.POICategory> = emptySet(), // Currently selected categories for search
     val isLoading: Boolean = false,
     val isCreatingTour: Boolean = false,
     val createdTourId: String? = null, // ID of newly created tour for navigation

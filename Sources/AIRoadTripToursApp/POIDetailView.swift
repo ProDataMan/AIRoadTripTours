@@ -264,9 +264,18 @@ public struct POIDetailView: View {
 
         #if canImport(MapKit)
         do {
-            routeInfo = try await navigationService.getRoute(
+            let serviceRouteInfo = try await navigationService.getRoute(
                 from: userLocation,
                 to: poi.location
+            )
+
+            // Map from Services.RouteInfo to App.RouteInfo
+            // Note: Services.RouteInfo doesn't include polyline data
+            routeInfo = RouteInfo(
+                polyline: [], // Not available from Services.RouteInfo
+                distanceMiles: serviceRouteInfo.distance,
+                durationMinutes: Int(serviceRouteInfo.expectedTravelTime / 60.0),
+                routeType: .fastest
             )
             showRoutePreview = true
         } catch {
@@ -389,7 +398,7 @@ struct RoutePreviewSheet: View {
                         Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
                             .font(.title2)
                             .foregroundStyle(.blue)
-                        Text(String(format: "%.1f mi", routeInfo.distance))
+                        Text(String(format: "%.1f mi", routeInfo.distanceMiles))
                             .font(.title3)
                             .fontWeight(.semibold)
                         Text("Distance")
@@ -401,7 +410,7 @@ struct RoutePreviewSheet: View {
                         Image(systemName: "clock.fill")
                             .font(.title2)
                             .foregroundStyle(.green)
-                        Text(formatDuration(routeInfo.expectedTravelTime))
+                        Text(formatDuration(TimeInterval(routeInfo.durationMinutes * 60)))
                             .font(.title3)
                             .fontWeight(.semibold)
                         Text("Duration")
@@ -412,62 +421,6 @@ struct RoutePreviewSheet: View {
                 .padding()
                 .background(.thinMaterial)
                 .cornerRadius(12)
-
-                // Turn-by-turn preview
-                if !routeInfo.steps.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Route Preview")
-                                .font(.headline)
-                            Spacer()
-                            Text("\(routeInfo.steps.count) steps")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal)
-
-                        ScrollView {
-                            VStack(spacing: 8) {
-                                ForEach(routeInfo.steps.prefix(5).indices, id: \.self) { index in
-                                    HStack(alignment: .top, spacing: 12) {
-                                        ZStack {
-                                            Circle()
-                                                .fill(.blue.opacity(0.1))
-                                                .frame(width: 32, height: 32)
-                                            Text("\(index + 1)")
-                                                .font(.caption)
-                                                .fontWeight(.semibold)
-                                                .foregroundStyle(.blue)
-                                        }
-
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(routeInfo.steps[index].instructions)
-                                                .font(.subheadline)
-                                            Text(String(format: "%.2f mi", routeInfo.steps[index].distance))
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal)
-                                    .padding(.vertical, 8)
-                                    .background(Color.gray.opacity(0.05))
-                                    .cornerRadius(8)
-                                }
-
-                                if routeInfo.steps.count > 5 {
-                                    Text("+ \(routeInfo.steps.count - 5) more steps")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .padding(.top, 4)
-                                }
-                            }
-                            .padding(.horizontal)
-                        }
-                        .frame(maxHeight: 300)
-                    }
-                }
 
                 Spacer()
 

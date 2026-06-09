@@ -33,10 +33,16 @@ public class GeofencingManager: NSObject, ObservableObject {
         // Clear existing geofences
         removeAllGeofences()
 
+        #if os(iOS)
         guard locationManager.authorizationStatus == .authorizedAlways ||
               locationManager.authorizationStatus == .authorizedWhenInUse else {
             throw GeofencingError.permissionDenied
         }
+        #else
+        guard locationManager.authorizationStatus == .authorizedAlways else {
+            throw GeofencingError.permissionDenied
+        }
+        #endif
 
         for poi in pois {
             // Teaser zone: ~2 miles (3200 meters)
@@ -166,8 +172,11 @@ extension GeofencingManager: CLLocationManagerDelegate {
     }
 
     nonisolated public func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
+        let regionIdentifier = region?.identifier
+        let errorDescription = error.localizedDescription
+
         Task { @MainActor in
-            print("❌ Geofence monitoring failed for region \(region?.identifier ?? "unknown"): \(error.localizedDescription)")
+            print("❌ Geofence monitoring failed for region \(regionIdentifier ?? "unknown"): \(errorDescription)")
         }
     }
 }
@@ -175,6 +184,7 @@ extension GeofencingManager: CLLocationManagerDelegate {
 // MARK: - Delegate Protocol
 
 /// Delegate protocol for geofence events.
+@MainActor
 public protocol GeofencingManagerDelegate: AnyObject {
 
     /// Called when user enters a geofence zone.

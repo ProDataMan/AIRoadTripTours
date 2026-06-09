@@ -1,5 +1,6 @@
 package com.airoadtrip.data.ai.xai
 
+import com.airoadtrip.core.models.AIGenerationResult
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.utils.Result
 import com.airoadtrip.data.ai.AIException
@@ -40,7 +41,7 @@ class XAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildPOINarrationPrompt(poi, context, style)
-            val narration = generateCompletion(prompt)
+            val narration = generateCompletion(prompt, maxTokens = 1500)
             Result.success(narration)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI narration: ${e.message}", e))
@@ -74,6 +75,21 @@ class XAIService @Inject constructor(
         }
     }
 
+    override suspend fun generatePOISummary(
+        poi: POI,
+        distanceFromPrevious: Double?,
+        distanceFromStart: Double?,
+        sequenceNumber: Int
+    ): Result<String> {
+        return try {
+            val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
+            val summary = generateCompletion(prompt, maxTokens = 100)
+            Result.success(summary)
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI summary: ${e.message}", e))
+        }
+    }
+
     override suspend fun generatePOIFacts(
         poi: POI,
         count: Int
@@ -88,6 +104,109 @@ class XAIService @Inject constructor(
             Result.success(facts)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI facts: ${e.message}", e))
+        }
+    }
+
+    // MARK: - Cost-Tracking Methods with Token Usage
+
+    override suspend fun generatePOISummaryWithUsage(
+        poi: POI,
+        distanceFromPrevious: Double?,
+        distanceFromStart: Double?,
+        sequenceNumber: Int
+    ): Result<AIGenerationResult> {
+        val startTime = System.currentTimeMillis()
+        return try {
+            val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
+            val result = generateCompletionWithUsage(prompt, maxTokens = 100)
+            result
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI summary with usage: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generatePOINarrationWithUsage(
+        poi: POI,
+        context: AIContext,
+        style: AIStyle
+    ): Result<AIGenerationResult> {
+        val startTime = System.currentTimeMillis()
+        return try {
+            val prompt = buildPOINarrationPrompt(poi, context, style)
+            val result = generateCompletionWithUsage(prompt, maxTokens = 1500)
+            result
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate POI narration with usage: ${e.message}", e))
+        }
+    }
+
+    override suspend fun generateCompletionWithUsage(
+        prompt: String,
+        maxTokens: Int
+    ): Result<AIGenerationResult> {
+        val startTime = System.currentTimeMillis()
+        return try {
+            val request = XAIChatRequest(
+                model = "grok-4",
+                messages = listOf(
+                    XAIMessage(
+                        role = "system",
+                        content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
+                    ),
+                    XAIMessage(
+                        role = "user",
+                        content = prompt
+                    )
+                ),
+                temperature = 0.8,
+                maxTokens = maxTokens
+            )
+
+            val response = api.createChatCompletion(request)
+            val text = response.choices.firstOrNull()?.message?.content
+                ?: throw AIException("No completion generated")
+
+            val durationSeconds = (System.currentTimeMillis() - startTime) / 1000.0
+
+            // Parse usage data from response
+            val usage = response.usage ?: throw AIException("No usage data in response")
+
+            val result = AIGenerationResult(
+                text = text,
+                inputTokens = usage.promptTokens,
+                outputTokens = usage.completionTokens,
+                modelUsed = response.model,
+                durationSeconds = durationSeconds
+            )
+
+            Result.success(result)
+        } catch (e: java.net.UnknownHostException) {
+            Result.error(AIException("Network error: Unable to reach xAI API. Check internet connection.", e))
+        } catch (e: java.net.SocketTimeoutException) {
+            Result.error(AIException("Network error: Request to xAI API timed out.", e))
+        } catch (e: retrofit2.HttpException) {
+            val errorBody = try {
+                e.response()?.errorBody()?.string() ?: "Unknown error"
+            } catch (ex: Exception) {
+                "Unable to parse error"
+            }
+
+            // Detect specific error types
+            val errorMessage = when {
+                errorBody.contains("does not have permissions", ignoreCase = true) ||
+                errorBody.contains("no credits", ignoreCase = true) ||
+                errorBody.contains("no licenses", ignoreCase = true) -> {
+                    "xAI account needs credits or licenses. Visit https://console.x.ai to add billing."
+                }
+                e.code() == 401 -> "xAI API authentication failed. Check your API key."
+                e.code() == 403 -> "xAI API access forbidden. Check permissions and billing."
+                e.code() == 429 -> "xAI API rate limit exceeded. Try again later."
+                else -> "xAI API error (${e.code()}): $errorBody"
+            }
+
+            Result.error(AIException(errorMessage, e))
+        } catch (e: Exception) {
+            Result.error(AIException("xAI API call with usage failed: ${e.message ?: "Unknown error"}", e))
         }
     }
 
@@ -108,6 +227,54 @@ class XAIService @Inject constructor(
             appendLine("- 2-3 sentences maximum")
             appendLine()
             appendLine("Generate the description:")
+        }
+    }
+
+    /**
+     * Builds a prompt for POI summary generation (tour overview).
+     */
+    private fun buildPOISummaryPrompt(
+        poi: POI,
+        distanceFromPrevious: Double?,
+        distanceFromStart: Double?,
+        sequenceNumber: Int
+    ): String {
+        return buildString {
+            appendLine("You are a tour guide providing a brief preview of a stop on a road trip tour.")
+            appendLine()
+            appendLine("Stop #$sequenceNumber: ${poi.name}")
+            appendLine("Category: ${poi.category.displayName}")
+
+            poi.description?.let {
+                if (it.isNotBlank()) {
+                    appendLine("Basic info: $it")
+                }
+            }
+
+            appendLine()
+
+            // Add distance context
+            when {
+                distanceFromPrevious != null -> {
+                    appendLine("Distance from previous stop: %.1f miles".format(distanceFromPrevious))
+                }
+                distanceFromStart != null -> {
+                    appendLine("Distance from starting point: %.1f miles".format(distanceFromStart))
+                }
+            }
+
+            appendLine()
+            appendLine("CRITICAL REQUIREMENTS:")
+            appendLine("- This is a BRIEF summary for a tour overview (10-15 seconds when spoken)")
+            appendLine("- Include: Stop name, distance, and 1-2 KEY HIGHLIGHTS only")
+            appendLine("- Maximum 50-60 words")
+            appendLine("- DO NOT reveal everything - save interesting details for the full narration")
+            appendLine("- Focus on what makes this stop unique or must-see")
+            appendLine("- Be enthusiastic but concise")
+            appendLine()
+            appendLine("Example: 'Stop 3 is the Golden Gate Bridge, about 15 miles ahead. This iconic suspension bridge opened in 1937 and was the longest in the world for nearly 30 years - we'll learn more about its fascinating construction as we approach.'")
+            appendLine()
+            appendLine("Generate the brief summary:")
         }
     }
 
@@ -155,13 +322,16 @@ class XAIService @Inject constructor(
             }
 
             appendLine("Requirements:")
+            appendLine("- This is a DETAILED 2-5 minute narration (400-750 words)")
+            appendLine("- Include the history of this place and when it was established")
+            appendLine("- Explain why it's interesting and what makes it significant")
+            appendLine("- Share 3-5 fascinating facts or stories about this location")
             appendLine("- Speak in present tense as if you're at the location")
-            appendLine("- Keep the narration between 150-250 words")
             appendLine("- Make it sound natural for audio playback")
-            appendLine("- Include 1-2 interesting facts or stories")
+            appendLine("- DO NOT repeat information from the tour summary - this is the full deep dive")
             appendLine("- End with a smooth transition hint")
             appendLine()
-            appendLine("Generate the narration:")
+            appendLine("Generate the detailed narration:")
         }
     }
 
@@ -317,7 +487,7 @@ class XAIService @Inject constructor(
     /**
      * Generates a completion using xAI API.
      */
-    private suspend fun generateCompletion(prompt: String): String {
+    private suspend fun generateCompletion(prompt: String, maxTokens: Int = 500): String {
         try {
             val request = XAIChatRequest(
                 model = "grok-4",
@@ -332,7 +502,7 @@ class XAIService @Inject constructor(
                     )
                 ),
                 temperature = 0.8,
-                maxTokens = 500
+                maxTokens = maxTokens
             )
 
             val response = api.createChatCompletion(request)

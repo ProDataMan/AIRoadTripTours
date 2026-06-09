@@ -13,6 +13,13 @@ import com.airoadtrip.domain.service.AudioPlaybackManager
 import com.airoadtrip.domain.service.LocationService
 import com.airoadtrip.domain.usecase.MonitorProximityUseCase
 import com.airoadtrip.domain.model.ProximityMonitoringResult
+import com.airoadtrip.domain.service.NavigationService
+import com.airoadtrip.domain.service.RouteInfo
+import com.airoadtrip.data.manager.ProximityMonitor
+import com.airoadtrip.data.manager.RouteAdherenceMonitor
+import com.airoadtrip.data.manager.RouteAdherenceStatus
+import com.airoadtrip.data.service.GeofencingService
+import com.airoadtrip.data.service.TourLocationTrackingService
 import com.airoadtrip.service.TourAudioService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -44,13 +51,17 @@ class TourViewModel @Inject constructor(
     private val audioPlaybackManager: AudioPlaybackManager,
     private val locationService: LocationService,
     private val monitorProximityUseCase: MonitorProximityUseCase,
-    private val tourRepository: com.airoadtrip.domain.repository.TourRepository
+    private val tourRepository: com.airoadtrip.domain.repository.TourRepository,
+    private val navigationService: NavigationService,
+    private val geofencingService: GeofencingService,
+    private val proximityMonitor: ProximityMonitor,
+    private val routeAdherenceMonitor: RouteAdherenceMonitor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TourUiState())
     val uiState: StateFlow<TourUiState> = _uiState.asStateFlow()
 
-    private var proximityMonitoringJob: Job? = null
+    private var currentTour: Tour? = null
 
     init {
         // Observe AudioTourManager state
@@ -99,8 +110,15 @@ class TourViewModel @Inject constructor(
     fun startTour(tour: Tour, currentLocation: Location) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
+            currentTour = tour
 
             try {
+                // Calculate route for the tour
+                calculateTourRoute(currentLocation, tour.pois)
+
+                // Setup geofencing for automatic narration triggers
+                setupGeofencing(tour.pois)
+
                 // Create ActiveTour from Tour
                 val activeTour = com.airoadtrip.domain.model.ActiveTour(
                     tourId = tour.id,
@@ -143,11 +161,14 @@ class TourViewModel @Inject constructor(
                     }
                 )
 
-                // Start foreground service for background audio
+                // Start foreground service for background audio and location monitoring
                 TourAudioService.start(context, tour.name)
 
-                // Start proximity monitoring
-                startProximityMonitoring()
+                // Start background location tracking service
+                TourLocationTrackingService.startService(context)
+
+                // Note: Location monitoring is handled by TourAudioService to survive Activity lifecycle
+                // Route adherence monitoring is also handled by the service
 
                 _uiState.update {
                     it.copy(
@@ -169,31 +190,105 @@ class TourViewModel @Inject constructor(
     }
 
     /**
-     * Starts proximity monitoring for location updates.
+     * Calculates route for the entire tour.
      */
-    private fun startProximityMonitoring() {
-        proximityMonitoringJob?.cancel()
+    private suspend fun calculateTourRoute(startLocation: Location, pois: List<com.airoadtrip.core.models.POI>) {
+        try {
+            val result = navigationService.getMultiStopRoute(
+                from = startLocation,
+                waypoints = pois
+            )
 
-        proximityMonitoringJob = locationService.getLocationUpdates(intervalMillis = 1000L)
-            .onEach { update ->
-                _uiState.update {
-                    it.copy(
-                        currentLocation = update.location,
-                        currentSpeed = update.speedMph,
-                        locationAccuracy = update.accuracy,
-                        locationError = null
-                    )
-                }
+            when (result) {
+                is com.airoadtrip.core.utils.Result.Success -> {
+                    val totalDistance = result.data.sumOf { it.routeInfo.distanceMiles }
+                    val totalDuration = result.data.sumOf { it.routeInfo.durationSeconds }
+                    val totalTrafficDelay = result.data.mapNotNull { it.routeInfo.trafficDelaySeconds }.sum()
 
-                // Update audio tour manager with new location
-                audioTourManager.updateLocation(update.location)
-            }
-            .catch { error ->
-                _uiState.update {
-                    it.copy(locationError = error.message ?: "Location monitoring failed")
+                    _uiState.update {
+                        it.copy(
+                            routeSegments = result.data,
+                            totalDistance = totalDistance,
+                            estimatedDuration = (totalDuration / 60).toInt(),
+                            trafficDelayMinutes = (totalTrafficDelay / 60).toInt()
+                        )
+                    }
+
+                    android.util.Log.d("TourViewModel", "✅ Route calculated: $totalDistance miles, ${totalDuration/60} min")
+                }
+                is com.airoadtrip.core.utils.Result.Error -> {
+                    android.util.Log.w("TourViewModel", "⚠️ Route calculation failed: ${result.exception.message}")
+                }
+                is com.airoadtrip.core.utils.Result.Loading -> {
+                    // Skip loading state
                 }
             }
-            .launchIn(viewModelScope)
+        } catch (e: Exception) {
+            android.util.Log.e("TourViewModel", "Route calculation error", e)
+        }
+    }
+
+    /**
+     * Sets up geofencing for automatic POI narration triggers.
+     */
+    private suspend fun setupGeofencing(pois: List<com.airoadtrip.core.models.POI>) {
+        try {
+            val result = geofencingService.setupGeofencesForTour(pois)
+
+            when (result) {
+                is com.airoadtrip.core.utils.Result.Success -> {
+                    _uiState.update { it.copy(geofencingActive = true) }
+                    android.util.Log.d("TourViewModel", "✅ Geofencing setup complete")
+                }
+                is com.airoadtrip.core.utils.Result.Error -> {
+                    android.util.Log.w("TourViewModel", "⚠️ Geofencing setup failed: ${result.exception.message}")
+                }
+                is com.airoadtrip.core.utils.Result.Loading -> {
+                    // Skip loading state
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("TourViewModel", "Geofencing setup error", e)
+        }
+    }
+
+    /**
+     * Navigates to a specific POI using Google Maps.
+     */
+    fun navigateToPOI(poi: com.airoadtrip.core.models.POI) {
+        viewModelScope.launch {
+            val result = navigationService.navigateTo(poi)
+
+            when (result) {
+                is com.airoadtrip.core.utils.Result.Success -> {
+                    android.util.Log.d("TourViewModel", "✅ Launched navigation to ${poi.name}")
+                }
+                is com.airoadtrip.core.utils.Result.Error -> {
+                    _uiState.update {
+                        it.copy(error = "Failed to launch navigation: ${result.exception.message}")
+                    }
+                }
+                is com.airoadtrip.core.utils.Result.Loading -> {
+                    // Skip loading state
+                }
+            }
+        }
+    }
+
+    /**
+     * Recalculates route from current location.
+     */
+    fun recalculateRoute() {
+        viewModelScope.launch {
+            val currentLoc = _uiState.value.currentLocation
+            val pois = currentTour?.pois
+
+            if (currentLoc != null && pois != null) {
+                _uiState.update { it.copy(isLoading = true) }
+                calculateTourRoute(currentLoc, pois)
+                _uiState.update { it.copy(isLoading = false) }
+            }
+        }
     }
 
     /**
@@ -272,12 +367,10 @@ class TourViewModel @Inject constructor(
      */
     fun stopTour() {
         viewModelScope.launch {
-            proximityMonitoringJob?.cancel()
-            locationService.stopLocationUpdates()
             audioPlaybackManager.shutdown()
             audioTourManager.stopTour()
 
-            // Stop foreground service
+            // Stop foreground service (which handles location monitoring)
             TourAudioService.stop(context)
 
             _uiState.update { TourUiState() } // Reset to initial state
@@ -293,7 +386,7 @@ class TourViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        proximityMonitoringJob?.cancel()
+        // Location monitoring is handled by TourAudioService
     }
 }
 
@@ -305,6 +398,13 @@ data class TourUiState(
     val tourName: String? = null,
     val totalDistance: Double = 0.0,
     val estimatedDuration: Int = 0,
+
+    // Navigation data
+    val routeSegments: List<com.airoadtrip.domain.service.RouteSegment>? = null,
+    val trafficDelayMinutes: Int = 0,
+    val etaToNextPOI: Long? = null,
+    val geofencingActive: Boolean = false,
+    val routeAdherenceStatus: RouteAdherenceStatus? = null,
 
     // Playback state
     val playbackState: PlaybackState = PlaybackState.IDLE,

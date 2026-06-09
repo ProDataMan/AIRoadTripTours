@@ -21,6 +21,7 @@ public struct DiscoverView: View {
     @State private var referenceLocation: GeoLocation?
     @State private var searchedLocationName: String?
     @State private var sortOrder: POISortOrder = .distance
+    @State private var showNavigationDestination = false
 
     public init() {}
 
@@ -34,221 +35,33 @@ public struct DiscoverView: View {
     public var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                // Location status
-                if let searchedLocation = searchedLocationName {
-                    HStack {
-                        Image(systemName: "mappin.circle.fill")
-                            .foregroundStyle(.blue)
-                        Text("Searching near \(searchedLocation)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal)
-                } else if locationService.currentLocation != nil {
-                    HStack {
-                        Image(systemName: "location.fill")
-                            .foregroundStyle(.green)
-                        Text("Using your current location")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal)
-                } else if locationService.authorizationStatus == .denied {
-                    HStack {
-                        Image(systemName: "location.slash")
-                            .foregroundStyle(.red)
-                        Text("Location access denied")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        #if canImport(UIKit)
-                        Button("Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        }
-                        .font(.caption)
-                        #endif
-                    }
-                    .padding(.horizontal)
-                }
-
-                // Category Filter
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("Filter by Category", systemImage: "line.3.horizontal.decrease.circle")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .foregroundStyle(.secondary)
-
-                        Spacer()
-
-                        if !selectedCategories.isEmpty {
-                            Button("Clear") {
-                                selectedCategories.removeAll()
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.blue)
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(POICategory.allCases, id: \.self) { category in
-                                CategoryFilterChip(
-                                    category: category,
-                                    isSelected: selectedCategories.contains(category),
-                                    onTap: {
-                                        if selectedCategories.contains(category) {
-                                            selectedCategories.remove(category)
-                                        } else {
-                                            selectedCategories.insert(category)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                        .padding(.horizontal)
-                    }
-                }
-
-                // Search controls
-                VStack(spacing: 12) {
-                    TextField("Or enter a location...", text: $searchLocation)
-                        .textFieldStyle(.roundedBorder)
-                        .padding(.horizontal)
-
+                locationStatusView
+                categoryFilterView
+                searchControlsView
+                sortOrderView
+                mainContentView
+            }
+            .navigationTitle("Discover")
+            .toolbar {
+                ToolbarItem(placement: .automatic) {
                     Button {
-                        Task { await searchNearby() }
+                        showNavigationDestination = true
                     } label: {
-                        Label(locationService.currentLocation != nil ? "Search Nearby POIs" : "Use Current Location", systemImage: "magnifyingglass")
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(.blue)
-                            .foregroundStyle(.white)
-                            .cornerRadius(12)
-                    }
-                    .padding(.horizontal)
-                    .disabled(isSearching)
-                }
-                .padding(.top)
-
-                // Sort order picker
-                if !pois.isEmpty {
-                    HStack {
-                        Label("Sort by", systemImage: "arrow.up.arrow.down")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-
-                        Picker("Sort by", selection: $sortOrder) {
-                            ForEach(POISortOrder.allCases, id: \.self) { order in
-                                Text(order.rawValue).tag(order)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    .padding(.horizontal)
-                }
-
-                if isSearching {
-                    ProgressView("Searching...")
-                        .padding()
-                } else if pois.isEmpty {
-                    VStack(spacing: 16) {
-                        Image(systemName: "map")
-                            .font(.system(size: 60))
-                            .foregroundStyle(.gray)
-
-                        Text(locationService.currentLocation != nil ? "Tap to search for nearby points of interest" : "Allow location access to discover nearby places")
-                            .font(.headline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                    }
-                    .frame(maxHeight: .infinity)
-                } else if filteredPOIs.isEmpty {
-                    // Show empty search results
-                    VStack(spacing: 16) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 60))
-                            .foregroundStyle(.gray)
-
-                        Text("No Results")
-                            .font(.headline)
-                            .bold()
-
-                        Text("No POIs match '\(poiSearchText)'")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                    }
-                    .frame(maxHeight: .infinity)
-                } else {
-                    List(sortedAndFilteredPOIs) { poi in
-                        NavigationLink(destination: POIDetailView(poi: poi)) {
-                            HStack {
-                                POIRow(poi: poi, referenceLocation: referenceLocation)
-
-                                // Quick add/remove button
-                                Button {
-                                    toggleSelection(poi)
-                                } label: {
-                                    Image(systemName: appState.selectedPOIs.contains(poi) ? "checkmark.circle.fill" : "plus.circle")
-                                        .font(.title2)
-                                        .foregroundStyle(appState.selectedPOIs.contains(poi) ? .green : .blue)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button {
-                                toggleSelection(poi)
-                            } label: {
-                                if appState.selectedPOIs.contains(poi) {
-                                    Label("Remove", systemImage: "checkmark.circle.fill")
-                                } else {
-                                    Label("Add", systemImage: "plus.circle")
-                                }
-                            }
-                            .tint(appState.selectedPOIs.contains(poi) ? .red : .green)
-                        }
-                    }
-
-                    // Selection summary and navigation
-                    if !appState.selectedPOIs.isEmpty {
-                        VStack(spacing: 12) {
-                            Text("\(appState.selectedPOIs.count) POIs selected")
-                                .font(.headline)
-
-                            HStack(spacing: 12) {
-                                Button {
-                                    appState.selectedPOIs.removeAll()
-                                } label: {
-                                    Label("Clear", systemImage: "xmark.circle")
-                                        .padding()
-                                        .background(.red.opacity(0.1))
-                                        .foregroundStyle(.red)
-                                        .cornerRadius(8)
-                                }
-
-                                Button {
-                                    selectedTab.wrappedValue = 2 // Switch to Audio Tour tab
-                                } label: {
-                                    Label("Start Tour", systemImage: "play.circle.fill")
-                                        .padding()
-                                        .background(.green)
-                                        .foregroundStyle(.white)
-                                        .cornerRadius(8)
-                                }
-                            }
-                        }
-                        .padding()
-                        .background(.thinMaterial)
+                        Image(systemName: "location.circle.fill")
                     }
                 }
             }
-            .navigationTitle("Discover")
+            .sheet(isPresented: $showNavigationDestination) {
+                NavigationDestinationView(
+                    poiRepository: MapKitPOIService(),
+                    userProfile: appState.currentUser,
+                    currentLocation: locationService.currentLocation?.coordinate
+                ) { discoveredPOIs in
+                    // Add discovered POIs to the selection
+                    pois = discoveredPOIs
+                    appState.selectedPOIs = Set(discoveredPOIs)
+                }
+            }
             .task {
                 locationService.requestLocationPermission()
             }
@@ -270,6 +83,251 @@ public struct DiscoverView: View {
             )
         }
     }
+
+    // MARK: - View Components
+
+    private var locationStatusView: some View {
+        Group {
+            if let searchedLocation = searchedLocationName {
+                HStack {
+                    Image(systemName: "mappin.circle.fill")
+                        .foregroundStyle(.blue)
+                    Text("Searching near \(searchedLocation)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal)
+            } else if locationService.currentLocation != nil {
+                HStack {
+                    Image(systemName: "location.fill")
+                        .foregroundStyle(.green)
+                    Text("Using your current location")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal)
+            } else if locationService.authorizationStatus == .denied {
+                HStack {
+                    Image(systemName: "location.slash")
+                        .foregroundStyle(.red)
+                    Text("Location access denied")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    #if canImport(UIKit)
+                    Button("Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    .font(.caption)
+                    #endif
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private var categoryFilterView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Filter by Category", systemImage: "line.3.horizontal.decrease.circle")
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                if !selectedCategories.isEmpty {
+                    Button("Clear") {
+                        selectedCategories.removeAll()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.blue)
+                }
+            }
+            .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(POICategory.allCases, id: \.self) { category in
+                        CategoryFilterChip(
+                            category: category,
+                            isSelected: selectedCategories.contains(category),
+                            onTap: {
+                                if selectedCategories.contains(category) {
+                                    selectedCategories.remove(category)
+                                } else {
+                                    selectedCategories.insert(category)
+                                }
+                            }
+                        )
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private var searchControlsView: some View {
+        VStack(spacing: 12) {
+            TextField("Or enter a location...", text: $searchLocation)
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal)
+
+            Button {
+                Task { await searchNearby() }
+            } label: {
+                Label(locationService.currentLocation != nil ? "Search Nearby POIs" : "Use Current Location", systemImage: "magnifyingglass")
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(.blue)
+                    .foregroundStyle(.white)
+                    .cornerRadius(12)
+            }
+            .padding(.horizontal)
+            .disabled(isSearching)
+        }
+        .padding(.top)
+    }
+
+    private var sortOrderView: some View {
+        Group {
+            if !pois.isEmpty {
+                HStack {
+                    Label("Sort by", systemImage: "arrow.up.arrow.down")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    Picker("Sort by", selection: $sortOrder) {
+                        ForEach(POISortOrder.allCases, id: \.self) { order in
+                            Text(order.rawValue).tag(order)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    private var mainContentView: some View {
+        Group {
+            if isSearching {
+                ProgressView("Searching...")
+                    .padding()
+            } else if pois.isEmpty {
+                emptyStateView
+            } else if filteredPOIs.isEmpty {
+                noResultsView
+            } else {
+                poiListView
+            }
+        }
+    }
+
+    private var emptyStateView: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "map")
+                .font(.system(size: 60))
+                .foregroundStyle(.gray)
+
+            Text(locationService.currentLocation != nil ? "Tap to search for nearby points of interest" : "Allow location access to discover nearby places")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private var noResultsView: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 60))
+                .foregroundStyle(.gray)
+
+            Text("No Results")
+                .font(.headline)
+                .bold()
+
+            Text("No POIs match '\(poiSearchText)'")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private var poiListView: some View {
+        VStack(spacing: 0) {
+            List(sortedAndFilteredPOIs) { poi in
+                NavigationLink(destination: POIDetailView(poi: poi)) {
+                    HStack {
+                        POIRow(poi: poi, referenceLocation: referenceLocation)
+
+                        Button {
+                            toggleSelection(poi)
+                        } label: {
+                            Image(systemName: appState.selectedPOIs.contains(poi) ? "checkmark.circle.fill" : "plus.circle")
+                                .font(.title2)
+                                .foregroundStyle(appState.selectedPOIs.contains(poi) ? .green : .blue)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button {
+                        toggleSelection(poi)
+                    } label: {
+                        if appState.selectedPOIs.contains(poi) {
+                            Label("Remove", systemImage: "checkmark.circle.fill")
+                        } else {
+                            Label("Add", systemImage: "plus.circle")
+                        }
+                    }
+                    .tint(appState.selectedPOIs.contains(poi) ? .red : .green)
+                }
+            }
+
+            if !appState.selectedPOIs.isEmpty {
+                selectionSummaryView
+            }
+        }
+    }
+
+    private var selectionSummaryView: some View {
+        VStack(spacing: 12) {
+            Text("\(appState.selectedPOIs.count) POIs selected")
+                .font(.headline)
+
+            HStack(spacing: 12) {
+                Button {
+                    appState.selectedPOIs.removeAll()
+                } label: {
+                    Label("Clear", systemImage: "xmark.circle")
+                        .padding()
+                        .background(.red.opacity(0.1))
+                        .foregroundStyle(.red)
+                        .cornerRadius(8)
+                }
+
+                Button {
+                    selectedTab.wrappedValue = 2
+                } label: {
+                    Label("Start Tour", systemImage: "play.circle.fill")
+                        .padding()
+                        .background(.green)
+                        .foregroundStyle(.white)
+                        .cornerRadius(8)
+                }
+            }
+        }
+        .padding()
+        .background(.thinMaterial)
+    }
+
+    // MARK: - Helper Methods
 
     private var sortedAndFilteredPOIs: [POI] {
         let filtered = filteredPOIs
@@ -376,10 +434,45 @@ public struct DiscoverView: View {
     }
 
     private func toggleSelection(_ poi: POI) {
+        let previousCount = appState.selectedPOIs.count
+
         if appState.selectedPOIs.contains(poi) {
             appState.selectedPOIs.remove(poi)
         } else {
             appState.selectedPOIs.insert(poi)
+        }
+
+        // Generate tour summary narration when first POI is selected
+        let newCount = appState.selectedPOIs.count
+        if previousCount == 0 && newCount == 1 {
+            Task {
+                await generateTourSummaryNarration()
+            }
+        }
+    }
+
+    /// Generates tour summary narration in the background.
+    /// Called automatically when the first POI is selected.
+    @available(iOS 17.0, macOS 14.0, *)
+    private func generateTourSummaryNarration() async {
+        let selectedPOIs = Array(appState.selectedPOIs)
+        guard !selectedPOIs.isEmpty else { return }
+
+        print("📝 Generating tour summary narration for \(selectedPOIs.count) POI(s)...")
+
+        let xaiService = XAIService()
+        let userInterests = appState.currentUser?.interests ?? []
+
+        do {
+            let narration = try await xaiService.generateTourIntroduction(
+                tourName: nil,
+                pois: selectedPOIs,
+                userInterests: userInterests
+            )
+            print("✅ Tour summary narration generated successfully")
+            // Store in appState or narration cache for later use
+        } catch {
+            print("❌ Failed to generate tour summary narration: \(error)")
         }
     }
 }

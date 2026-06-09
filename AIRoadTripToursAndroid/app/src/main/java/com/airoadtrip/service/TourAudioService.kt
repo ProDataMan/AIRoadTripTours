@@ -5,22 +5,31 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.airoadtrip.MainActivity
 import com.airoadtrip.R
+import com.airoadtrip.data.service.GeofenceBroadcastReceiver
+import com.airoadtrip.core.models.Location
 import com.airoadtrip.domain.manager.AudioTourManager
 import com.airoadtrip.domain.model.PlaybackState
 import com.airoadtrip.domain.service.AudioPlaybackManager
+import com.airoadtrip.domain.service.LocationService
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -43,16 +52,89 @@ class TourAudioService : Service() {
     @Inject
     lateinit var audioPlaybackManager: AudioPlaybackManager
 
+    @Inject
+    lateinit var locationService: LocationService
+
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var stateMonitoringJob: Job? = null
+    private var locationMonitoringJob: Job? = null
+
+    // Exposed state for TourViewModel to observe
+    private val _currentLocation = MutableStateFlow<Location?>(null)
+    val currentLocation: StateFlow<Location?> = _currentLocation.asStateFlow()
+
+    private val _currentSpeed = MutableStateFlow<Double?>(null)
+    val currentSpeed: StateFlow<Double?> = _currentSpeed.asStateFlow()
+
+    private val _locationAccuracy = MutableStateFlow<Double>(0.0)
+    val locationAccuracy: StateFlow<Double> = _locationAccuracy.asStateFlow()
 
     private var currentTourName: String? = null
     private var currentPOIName: String? = null
     private var isPlaying = false
 
+    // Geofence broadcast receiver for automatic narration triggers
+    private val geofenceReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == GeofenceBroadcastReceiver.ACTION_GEOFENCE_NARRATION_TRIGGER) {
+                val poiId = intent.getStringExtra(GeofenceBroadcastReceiver.EXTRA_POI_ID)
+                val zoneType = intent.getStringExtra(GeofenceBroadcastReceiver.EXTRA_ZONE_TYPE)
+                val transitionType = intent.getStringExtra(GeofenceBroadcastReceiver.EXTRA_TRANSITION_TYPE)
+
+                Log.d(TAG, "📍 Geofence trigger: POI=$poiId, Zone=$zoneType, Transition=$transitionType")
+
+                // TODO: Trigger appropriate narration based on zone type
+                // This requires extending AudioTourManager interface to support geofence-triggered narrations
+                when (zoneType) {
+                    "teaser" -> {
+                        if (transitionType == "enter") {
+                            // Trigger teaser narration (3-5 min away)
+                            Log.d(TAG, "🎯 Triggering teaser narration for POI $poiId")
+                        }
+                    }
+                    "detailed" -> {
+                        if (transitionType == "enter") {
+                            // Trigger detailed narration (1-2 min away)
+                            Log.d(TAG, "🎯 Triggering detailed narration for POI $poiId")
+                        }
+                    }
+                    "arrival" -> {
+                        if (transitionType == "enter") {
+                            // Trigger arrival prompt (< 1 min away)
+                            Log.d(TAG, "🎯 Triggering arrival prompt for POI $poiId")
+                        } else if (transitionType == "dwell") {
+                            // User has been at POI for 30 seconds
+                            Log.d(TAG, "🎯 User dwelling at POI $poiId - offer guided tour")
+                        }
+                    }
+                    "exit" -> {
+                        if (transitionType == "exit") {
+                            // User left POI area, move to next
+                            Log.d(TAG, "🎯 User exited POI $poiId")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "TourAudioService created")
+
+        // Register geofence broadcast receiver
+        val geofenceFilter = IntentFilter(GeofenceBroadcastReceiver.ACTION_GEOFENCE_NARRATION_TRIGGER)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.registerReceiver(
+                this,
+                geofenceReceiver,
+                geofenceFilter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } else {
+            registerReceiver(geofenceReceiver, geofenceFilter)
+        }
+        Log.d(TAG, "✅ Geofence broadcast receiver registered")
 
         // Create notification channel
         createNotificationChannel()
@@ -62,6 +144,9 @@ class TourAudioService : Service() {
 
         // Monitor playback state
         monitorPlaybackState()
+
+        // Start location monitoring for proximity tracking
+        startLocationMonitoring()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -113,6 +198,31 @@ class TourAudioService : Service() {
                 }
             }
         }
+    }
+
+    /**
+     * Starts location monitoring to track user position and update AudioTourManager.
+     * This runs in serviceScope so it survives Activity lifecycle changes.
+     */
+    private fun startLocationMonitoring() {
+        locationMonitoringJob?.cancel()
+
+        locationMonitoringJob = locationService.getLocationUpdates(intervalMillis = 5000L)
+            .onEach { update ->
+                val currentLoc = update.location
+                val currentSpd = update.speedMph
+
+                // Update exposed state for TourViewModel
+                _currentLocation.value = currentLoc
+                _currentSpeed.value = currentSpd
+                _locationAccuracy.value = update.accuracy
+
+                // Update audio tour manager with new location
+                audioTourManager.updateLocation(currentLoc)
+
+                Log.d(TAG, "📍 Location update: ${currentLoc.latitude}, ${currentLoc.longitude}, speed=${currentSpd}mph")
+            }
+            .launchIn(serviceScope)
     }
 
     private fun createNotificationChannel() {
@@ -215,7 +325,19 @@ class TourAudioService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         Log.d(TAG, "TourAudioService destroyed")
+
+        // Unregister geofence broadcast receiver
+        try {
+            unregisterReceiver(geofenceReceiver)
+            Log.d(TAG, "✅ Geofence broadcast receiver unregistered")
+        } catch (e: IllegalArgumentException) {
+            // Receiver was not registered
+            Log.w(TAG, "Geofence receiver was not registered")
+        }
+
+        // Cancel all monitoring jobs
         stateMonitoringJob?.cancel()
+        locationMonitoringJob?.cancel()
         serviceScope.cancel()
     }
 

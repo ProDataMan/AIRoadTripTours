@@ -59,6 +59,14 @@ public struct TourMapView: View {
                 }
             }
             .overlay {
+                // Proximity circles for current POI
+                ProximityCirclesOverlay(
+                    pois: pois,
+                    currentPOIIndex: currentSessionIndex,
+                    region: region
+                )
+            }
+            .overlay {
                 // Route polyline overlay
                 RoutePolylineOverlay(
                     pois: pois,
@@ -598,6 +606,107 @@ struct POIInfoCard: View {
         case .guidedTour: return "Tour"
         case .passed: return "Passed"
         }
+    }
+}
+
+// MARK: - Proximity Circles Overlay
+
+struct ProximityCirclesOverlay: View {
+    let pois: [POI]
+    let currentPOIIndex: Int
+    let region: MKCoordinateRegion
+
+    var body: some View {
+        GeometryReader { geometry in
+            Canvas { context, size in
+                guard currentPOIIndex < pois.count else { return }
+
+                let currentPOI = pois[currentPOIIndex]
+                let poiCoordinate = currentPOI.location.coordinate
+
+                // Draw teaser zone (500m radius)
+                drawCircle(
+                    context: &context,
+                    center: poiCoordinate,
+                    radiusMeters: 500.0,
+                    color: .blue.opacity(0.15),
+                    strokeColor: .blue.opacity(0.4),
+                    strokeWidth: 2,
+                    size: size,
+                    region: region
+                )
+
+                // Draw detailed zone (150m radius)
+                drawCircle(
+                    context: &context,
+                    center: poiCoordinate,
+                    radiusMeters: 150.0,
+                    color: .purple.opacity(0.2),
+                    strokeColor: .purple.opacity(0.5),
+                    strokeWidth: 2,
+                    size: size,
+                    region: region
+                )
+
+                // Draw arrival zone (50m radius)
+                drawCircle(
+                    context: &context,
+                    center: poiCoordinate,
+                    radiusMeters: 50.0,
+                    color: .green.opacity(0.25),
+                    strokeColor: .green.opacity(0.6),
+                    strokeWidth: 2,
+                    size: size,
+                    region: region
+                )
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func drawCircle(
+        context: inout GraphicsContext,
+        center: CLLocationCoordinate2D,
+        radiusMeters: Double,
+        color: Color,
+        strokeColor: Color,
+        strokeWidth: CGFloat,
+        size: CGSize,
+        region: MKCoordinateRegion
+    ) {
+        let centerPoint = mapPointToScreen(coordinate: center, in: size, region: region)
+
+        // Convert radius in meters to screen pixels
+        // Approximate: 1 degree latitude ≈ 111,000 meters
+        let latitudeDeltaForRadius = radiusMeters / 111000.0
+        let radiusInPixels = (latitudeDeltaForRadius / region.span.latitudeDelta) * size.height
+
+        let circle = Circle()
+            .path(in: CGRect(
+                x: centerPoint.x - radiusInPixels,
+                y: centerPoint.y - radiusInPixels,
+                width: radiusInPixels * 2,
+                height: radiusInPixels * 2
+            ))
+
+        // Fill the circle
+        context.fill(circle, with: .color(color))
+
+        // Stroke the circle
+        context.stroke(circle, with: .color(strokeColor), lineWidth: strokeWidth)
+    }
+
+    private func mapPointToScreen(coordinate: CLLocationCoordinate2D, in size: CGSize, region: MKCoordinateRegion) -> CGPoint {
+        let mapCenterLat = region.center.latitude
+        let mapCenterLon = region.center.longitude
+
+        let latDelta = region.span.latitudeDelta
+        let lonDelta = region.span.longitudeDelta
+
+        let x = (coordinate.longitude - (mapCenterLon - lonDelta / 2)) / lonDelta * size.width
+        let y = ((mapCenterLat + latDelta / 2) - coordinate.latitude) / latDelta * size.height
+
+        return CGPoint(x: x, y: y)
     }
 }
 

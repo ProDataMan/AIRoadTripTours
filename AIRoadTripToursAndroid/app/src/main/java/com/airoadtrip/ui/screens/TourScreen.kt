@@ -14,6 +14,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airoadtrip.domain.model.PlaybackState
 import com.airoadtrip.ui.viewmodel.TourViewModel
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.*
@@ -82,6 +83,84 @@ fun TourScreen(
                     currentSessionIndex = uiState.currentSessionIndex
                 )
 
+                // Route deviation warning overlay
+                uiState.routeAdherenceStatus?.let { status ->
+                    when (status) {
+                        is com.airoadtrip.data.manager.RouteAdherenceStatus.SignificantDeviation -> {
+                            Card(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "Off Route",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            text = String.format("%.2f miles from route", status.distanceFromRoute),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        if (status.shouldRecalculate) {
+                                            TextButton(
+                                                onClick = { viewModel.recalculateRoute() },
+                                                modifier = Modifier.padding(top = 4.dp)
+                                            ) {
+                                                Text("Recalculate Route")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        is com.airoadtrip.data.manager.RouteAdherenceStatus.MinorDeviation -> {
+                            // Show less intrusive warning for minor deviations
+                            Card(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Slightly off route",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                        }
+                        else -> { /* On route or unknown - no warning */ }
+                    }
+                }
+
                 // Location error overlay
                 if (uiState.locationError != null) {
                     Card(
@@ -107,6 +186,8 @@ fun TourScreen(
                 SessionInfoCard(
                     session = session,
                     speed = uiState.formattedSpeed(),
+                    etaToNextPOI = uiState.etaToNextPOI,
+                    trafficDelayMinutes = uiState.trafficDelayMinutes,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -160,8 +241,50 @@ private fun TourMapView(
             compassEnabled = true
         )
     ) {
-        // TODO: Implement Google Maps markers
-        // Current location marker and POI markers require Google Maps SDK
+        // Add markers for each POI
+        sessions.forEachIndexed { index, session ->
+            val poiLocation = LatLng(
+                session.poi.location.latitude,
+                session.poi.location.longitude
+            )
+
+            // Determine marker color based on status
+            val markerColor = when {
+                index < currentSessionIndex -> BitmapDescriptorFactory.HUE_GREEN // Visited
+                index == currentSessionIndex -> BitmapDescriptorFactory.HUE_BLUE // Current
+                else -> BitmapDescriptorFactory.HUE_RED // Upcoming
+            }
+
+            Marker(
+                state = MarkerState(position = poiLocation),
+                title = session.poi.name,
+                snippet = session.poi.category.displayName,
+                icon = BitmapDescriptorFactory.defaultMarker(markerColor)
+            )
+
+            // Add proximity circle for current POI (500m radius)
+            if (index == currentSessionIndex) {
+                Circle(
+                    center = poiLocation,
+                    radius = 500.0, // 500 meters - teaser zone
+                    fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                    strokeColor = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2f
+                )
+
+                // Inner circle for detailed narration (150m)
+                Circle(
+                    center = poiLocation,
+                    radius = 150.0,
+                    fillColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f),
+                    strokeColor = MaterialTheme.colorScheme.secondary,
+                    strokeWidth = 2f
+                )
+            }
+        }
+
+        // Draw route polyline if available
+        // TODO: Add polyline rendering when route geometry is available
     }
 }
 
@@ -169,6 +292,8 @@ private fun TourMapView(
 private fun SessionInfoCard(
     session: com.airoadtrip.domain.model.NarrationSession,
     speed: String,
+    etaToNextPOI: Long?,
+    trafficDelayMinutes: Int,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -195,7 +320,7 @@ private fun SessionInfoCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "-- mi",  // TODO: Calculate distance
+                        text = String.format("%.1f mi", session.distanceToPOI),
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
@@ -207,7 +332,7 @@ private fun SessionInfoCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "-- min",  // TODO: Calculate ETA
+                        text = etaToNextPOI?.let { formatETA(it) } ?: "-- min",
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
@@ -224,6 +349,43 @@ private fun SessionInfoCard(
                     )
                 }
             }
+
+            // Show traffic delay if present
+            if (trafficDelayMinutes > 0) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Traffic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "+$trafficDelayMinutes min delay due to traffic",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Formats ETA in seconds to human-readable string.
+ */
+private fun formatETA(etaSeconds: Long): String {
+    val minutes = etaSeconds / 60
+    return when {
+        minutes < 1 -> "< 1 min"
+        minutes < 60 -> "$minutes min"
+        else -> {
+            val hours = minutes / 60
+            val remainingMinutes = minutes % 60
+            "${hours}h ${remainingMinutes}m"
         }
     }
 }
