@@ -28,3 +28,4 @@ AIRoadTripToursIOSApp/*.xcodeproj/
 *.ipa
 *.dSYM.zip
 *.dSYM
+AIRoadTripToursAndroid/gradle.properties
