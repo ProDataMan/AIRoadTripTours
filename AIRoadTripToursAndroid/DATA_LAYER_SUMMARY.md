@@ -197,7 +197,7 @@ The following API keys need to be configured:
 
 4. **Google Places API** - Fallback search (costs $$)
    - Get key: https://console.cloud.google.com
-   - Already configured: `AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM`
+   - Already configured: `your_google_places_api_key_here`
 
 ## File Structure
 

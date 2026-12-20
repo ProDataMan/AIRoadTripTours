@@ -79,7 +79,7 @@ Users who have a paid Yelp account can still use it by providing their API key i
 4. **Google Places** 🔑
    - Places search (primary fallback)
    - Paid (but we have a key)
-   - Already configured: `AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM`
+   - Already configured: `your_google_places_api_key_here`
    - Base URL: `https://maps.googleapis.com/`
 
 ### Optional APIs (User-Provided Keys)
@@ -131,7 +131,7 @@ Total:           $5/month
 
 ```properties
 # API Keys
-GOOGLE_PLACES_API_KEY=AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM
+GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
 NEWS_API_KEY=YOUR_NEWS_API_KEY_HERE
 
 # Optional: Only if users have paid Yelp accounts

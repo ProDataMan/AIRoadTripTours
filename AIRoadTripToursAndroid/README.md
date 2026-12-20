@@ -32,7 +32,7 @@ AIRoadTripToursAndroid/
 
 - Android Studio Hedgehog (2023.1.1) or later
 - Android SDK 34
-- Minimum SDK 26 (Android 8.0)
+- Minimum SDK 29 (Android 10)
 - JDK 17
 
 ## Setup
@@ -47,7 +47,7 @@ Open the project in Android Studio.
 
 ### 2. Configure API Keys
 
-Edit `gradle.properties` and add your API keys:
+Copy `gradle.properties.example` to `gradle.properties` (gitignored, never commit it) and add your API keys:
 
 ```properties
 GOOGLE_PLACES_API_KEY=your_google_api_key_here
@@ -56,7 +56,7 @@ OPENWEATHERMAP_API_KEY=your_openweathermap_api_key_here
 NEWS_API_KEY=your_news_api_key_here
 ```
 
-See `../ProjectRequirements/GETTING_API_KEYS.md` for detailed instructions on obtaining API keys.
+See [`../GETTING_API_KEYS.md`](../GETTING_API_KEYS.md) for detailed instructions on obtaining API keys.
 
 ### 3. Build Project
 
@@ -283,6 +283,6 @@ Proprietary - All rights reserved
 
 ## Support
 
-For API key setup: See `../ProjectRequirements/GETTING_API_KEYS.md`
+For API key setup: See [`../GETTING_API_KEYS.md`](../GETTING_API_KEYS.md)
 For architecture: See `../ProjectRequirements/06_ANDROID_ARCHITECTURE.md`
 For features: See `../ProjectRequirements/02_FEATURES.md`
