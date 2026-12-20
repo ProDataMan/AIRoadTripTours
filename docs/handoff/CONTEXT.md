@@ -13,9 +13,11 @@ AI Road Trip Tours is a mobile app for road trippers and Sunday drivers. It plan
 | Path | What it is |
 |---|---|
 | `Package.swift`, `Sources/`, `Tests/` | Swift package (Swift tools 6.2, iOS 17 / macOS 14, strict concurrency). This is the iOS reference implementation. |
+| `Sources/AIRoadTripToursCore/DriveBy` | Drive A→B: `RoutePolyline` (projection onto the route, left/right, distance along), `RoadsideVisibility`, `POIKey` (stable place identity across searches), `DriveByTourPlanner`, `StandardPOINarration` plus `FileStandardNarrationStore` (saved stories), `DriveByNarrationComposer` (intro / story / community / outro), `DriveByScheduler`. |
 | `Sources/AIRoadTripToursCore` | Domain models and logic: users, EVs, range estimation, POIs, tour planning, narration, cost-tracking and pricing models, marketplace and social models. |
 | `Sources/AIRoadTripToursServices` | Platform services (37 files): location, geofencing, proximity, navigation, route optimisation and adherence, MapKit POI search, Wikipedia/Commons, Yelp, weather, news, xAI Grok narration, Google Cloud TTS and AVSpeech, narration and audio caching, offline packages, marketplace and community repositories (local files). |
-| `Sources/AIRoadTripToursApp` | SwiftUI app library (48 files): seven tabs (Discover, Community, Audio Tour, History, Tours, Range, Profile), onboarding, CarPlay scene delegate, admin cost analytics and more. |
+| `Sources/AIRoadTripToursServices/RouteCorridorPOIService.swift`, `StandardNarrationProvider.swift` | Drive A→B services: route, MapKit POIs, Wikipedia geosearch landmarks (`WikipediaLandmarkClassifier`); get-or-write-and-save stories. |
+| `Sources/AIRoadTripToursApp` | SwiftUI app library (50 files): eight tabs, with **Drive** (`DriveTourView`, `DriveTourSession`) listed first (Discover, Community, Audio Tour, History, Tours, Range, Profile), onboarding, CarPlay scene delegate, admin cost analytics and more. |
 | `Sources/AIRoadTripToursDemo` | CLI demo (`swift run AIRoadTripToursDemo`). |
 | `Tests/` | Swift Testing suites: Core (7 files) and Services (1 small file). About 114 `@Test` cases. `Tests/AIRoadTripToursTests` is an orphan and is not declared in Package.swift. |
 | `AIRoadTripToursIOSApp/`, `AIRoadTripToursIOSApp.xcodeproj`, `project.yml` | Thin Xcode app shell (`AIRoadTripToursIOSAppApp.swift`) that links the `AIRoadTripToursApp` product. `project.yml` is an XcodeGen spec. |
@@ -60,6 +62,7 @@ There are about 70 Markdown files. Read only what the task needs.
 - `INTERACTIVE_AUDIO_TOUR.md`, `ROUTE_BASED_TOURS.md`, `POI_SELECTION.md`, `SOCIAL_FEATURES.md`, `OFFLINE_SUPPORT.md`, `NARRATION_CACHING_IMPLEMENTATION.md`, `LIVE_DATA_INTEGRATION.md`
 - Cost: `AI_COST_TRACKING_IMPLEMENTATION.md`, `COMPREHENSIVE_COST_TRACKING_PROGRESS.md`, `COST_REDUCTION_PLAN.md`, `AIRoadTripToursAndroid/IOS_COST_TRACKING_IMPLEMENTATION.md`
 - Android: `PROVIDER_ARCHITECTURE.md`, `AUDIO_TOUR_IMPLEMENTATION.md`, `DATA_LAYER_SUMMARY.md`, `API_UPDATES.md`, `WEATHER_API_CONFIG.md`
+- Community details, XP and moderators: `docs/features/COMMUNITY_DETAILS.md` (design, Dec 2026)
 - Plans: `FUTURE_FEATURES.md`, `PHASE_5_BACKEND.md`, `PRODUCTION_APP.md`
 
 **Historical snapshots, skip unless you are investigating history** (each is marked with a banner)
@@ -70,7 +73,9 @@ There are about 70 Markdown files. Read only what the task needs.
 ## Known discrepancies and debt
 
 - **Unverified parity:** the three parity documents contradict each other. Rebuild one parity table from the code before planning Android work.
-- **No CI:** there is no GitHub Actions workflow. Swift tests need macOS with Xcode 26.x, and Android needs the SDK, so neither has run in a cloud workspace.
+- **CI covers iOS only:** `.github/workflows/ios-ci.yml` runs on GitHub's macOS 26 runner. It runs the package tests on an iPhone simulator and builds the app. Check results with `gh api repos/ProDataMan/AIRoadTripTours/commits/<sha>/check-runs`; errors are surfaced as annotations. There is no Android CI yet.
+- **Stories are cached on each device:** `FileStandardNarrationStore` saves them locally. A story is shared across users only once a backend stores the same records. Wikipedia-sourced stories are CC BY-SA, so attribution must be shown (the Drive list does this).
+- **Two incompatible fact designs:** `UserContributedFact` is keyed by a POI UUID that changes on every search. The new community-details design ([docs/features/COMMUNITY_DETAILS.md](../features/COMMUNITY_DETAILS.md)) keys facts by `POIKey`.
 - `Scripts/copy-env-file.sh` is not an Xcode build phase, so `.env` is not bundled into device builds. Set keys in a local (unshared) scheme, or wire up the script.
 - Several large binaries are committed (`AIRoadTripTours.mp4` plus three copies of `LaunchVideo.mp4` at about 1.2 MB each, and PNG icons). Consider Git LFS or deduplicating them.
 - iOS `CollaborativeTourView` has nine TODO actions (add POI, permissions, invitations) that need a backend.

@@ -42,13 +42,14 @@ jobs:
         run: |
           mv AIRoadTripToursIOSApp.xcodeproj /tmp/
           set +e
-          xcodebuild test -quiet -scheme AIRoadTripTours-Package \
+          xcodebuild test -scheme AIRoadTripTours-Package \
             -destination "id=${{ steps.sim.outputs.udid }}" \
-            -skipMacroValidation CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log
-          status=${PIPESTATUS[0]}
+            -skipMacroValidation CODE_SIGNING_ALLOWED=NO > test.log 2>&1
+          status=$?
+          tail -40 test.log
           mv /tmp/AIRoadTripToursIOSApp.xcodeproj .
           grep -E "error:|✘|failed" test.log | sort -u | head -60 | sed 's/^/::error::/'
-          grep -E "Test run with|Executed [0-9]+ test" test.log | tail -3 | sed 's/^/::notice::/'
+          grep -E "Test run with|Executed [0-9]+ test|TEST (SUCCEEDED|FAILED)" test.log | tail -4 | sed 's/^/::notice::/'
           exit $status
 
       - name: Build the iOS app
