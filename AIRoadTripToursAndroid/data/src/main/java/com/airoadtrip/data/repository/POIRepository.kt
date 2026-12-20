@@ -640,6 +640,6 @@ class POIRepositoryImpl @Inject constructor(
     companion object {
         private const val TAG = "POIRepository"
         private const val DEFAULT_RADIUS = 5000 // meters (~3 miles)
-        private const val GOOGLE_PLACES_API_KEY = "AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM"
+        private val GOOGLE_PLACES_API_KEY: String get() = BuildConfig.GOOGLE_PLACES_API_KEY
     }
 }

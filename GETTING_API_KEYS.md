@@ -198,7 +198,7 @@ After getting all API keys, your `.env` file should look like:
 # DO NOT COMMIT THIS FILE - it contains sensitive API keys
 
 # Google Places API Key (PAID - last resort fallback)
-GOOGLE_PLACES_API_KEY=AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM
+GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
 
 # Yelp Fusion API Key (FREE - 5,000 calls/day)
 YELP_API_KEY=your_yelp_api_key_here
