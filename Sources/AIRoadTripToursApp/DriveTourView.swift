@@ -227,7 +227,7 @@ public struct DriveTourView: View {
     private func sourceText(for stop: DriveByStop) -> String {
         switch session.narrationSources[stop.id] {
         case .ai?: return "Story saved (AI)"
-        case .wikipedia?: return "Story saved (Wikipedia)"
+        case .wikipedia?: return "Story saved (from Wikipedia, CC BY-SA)"
         case .basic?: return "Short story saved"
         case nil: return "Writing story…"
         }

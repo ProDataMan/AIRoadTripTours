@@ -48,6 +48,7 @@ jobs:
           status=${PIPESTATUS[0]}
           mv /tmp/AIRoadTripToursIOSApp.xcodeproj .
           grep -E "error:|✘|failed" test.log | sort -u | head -60 | sed 's/^/::error::/'
+          grep -E "Test run with|Executed [0-9]+ test" test.log | tail -3 | sed 's/^/::notice::/'
           exit $status
 
       - name: Build the iOS app
