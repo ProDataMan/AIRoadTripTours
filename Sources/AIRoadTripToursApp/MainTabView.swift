@@ -8,6 +8,13 @@ public struct MainTabView: View {
 
     public var body: some View {
         TabView(selection: $selectedTab) {
+            // Tag 7 so existing tab indexes (used for programmatic tab switching) don't shift.
+            DriveTourView()
+                .tabItem {
+                    Label("Drive", systemImage: "car.fill")
+                }
+                .tag(7)
+
             DiscoverView()
                 .tabItem {
                     Label("Discover", systemImage: "map")

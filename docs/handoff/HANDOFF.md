@@ -2,13 +2,13 @@
 
 This is the shared, model-neutral record of where the work stands. Every contributor (Claude, ChatGPT, Grok or a person) updates it at the end of each cycle, as described in [AGENTS.md](../../AGENTS.md).
 
-## Resume here · 2026-12-20
+## Resume here · 2026-12-20 (evening)
 
-Branch `docs/handoff-context-management`, based on master `1bf1c88`, adds the handoff system, rewrites the README and removes a hardcoded Google API key from the current files. Merge it into `master` before starting new work, unless the owner says otherwise.
+Active branch: `feature/drive-by-tour`, stacked on `docs/handoff-context-management` (PR #1). It adds **Drive A→B**: enter a start and destination to see the sights visible from the road and hear them narrated with a live intro, a saved story and a live outro. CI passes on `ba83a17`: 131 Core tests and 5 Services tests on an iPhone simulator, and the app builds.
 
-**Blocking for the owner:** rotate the two Google API keys that were exposed in this public repo (prefixes `AIzaSyAC…` and `AIzaSyC9…`). They remain in git history.
+**Blocking for the owner:** rotate the two exposed Google API keys (`AIzaSyAC…`, `AIzaSyC9…`).
 
-**Next task:** on a Mac, establish a baseline. Run `swift test --no-parallel` and build the iOS app in a simulator. Then, in `AIRoadTripToursAndroid`, run `./gradlew assembleDebug test` with a local `gradle.properties`. Record the results under *Evidence*. That confirms the Android key change (`POIRepository.kt` and `NavigationServiceImpl.kt` now read `BuildConfig.GOOGLE_PLACES_API_KEY`) compiles. After that, rebuild a single iOS/Android parity table from the code (see CONTEXT.md, *Known discrepancies*) and choose the next feature with the owner.
+**Next task:** the owner road-tests the Drive tab, following SKILLS.md §10. Start with *Palace of Fine Arts, San Francisco* → *Sausalito* in the simulator, then a real drive. Note wrong or missing sights, wrong sides, and intros that start too early or too late. Tune `RoadsideVisibility.default` and `DriveByScheduler.leadTimeSeconds` based on what you find. After that, merge PR #1 and then this branch, and start the backend plan: a shared story cache first, then community details ([design](../features/COMMUNITY_DETAILS.md)).
 
 ## Decisions
 
@@ -16,9 +16,13 @@ Branch `docs/handoff-context-management`, based on master `1bf1c88`, adds the ha
 - 2025-12 to 2026-01: the iOS app is the reference implementation. Android follows a Clean Architecture design with `app/core/data/domain` modules.
 - 2026-01-05: narration and images use free sources first (Wikipedia/Commons, Yelp) and Google Places only as a fallback, to cut costs (`8ad327d`, `0ab962f`, `0ab733f`). xAI Grok `grok-4` is the narration model on iOS.
 - 2026-01-05: the map zooms to each POI as narration introduces it, implemented with a NotificationCenter workaround because `@Observable` changes did not reach views across a sheet boundary (`d1d556d`). Details are in TODO_SESSION_CONTINUATION.md.
+- 2026-12-20: Drive A→B narration is split into an intro (template, composed live), a story (written once per place, saved, direction-neutral), approved community details (separate slot, max 2) and an outro (template, composed live). Templates rather than AI calls for the intro and outro, so they are free, instant and the timing stays accurate. Places are identified by `POIKey` (normalized name plus a 750 m match), because the UUIDs from MapKit and Wikipedia change on every search.
+- 2026-12-20: "Visible from the road" is a distance-by-category heuristic with tag overrides (a bridge counts within 3 km, a mountain within 15 km, a café within 80 m). It has no terrain or line-of-sight data.
 - 2026-12-20: handoff conventions copied from the owner's AI-Director repo (AGENTS.md entry point, model pointer files, one shared HANDOFF.md). Historical root docs were kept in place with banners rather than moved, to preserve links.
 
 ## Evidence
+
+- 2026-12-20, `feature/drive-by-tour` at `ba83a17`: GitHub Actions on macOS 26 reported `** TEST SUCCEEDED **` with 131 Core tests in 30 suites and 5 Services tests in 3 suites, and the iOS app built for the simulator. **Not yet tested:** real MapKit and Wikipedia results, audio playback, GPS driving or behaviour on a device. Those need the owner's road test.
 
 - 2026-12-20 (Linux cloud workspace, no Swift toolchain and no Android SDK): **no build or test ran.** Test counts and the feature inventory come from reading the source. The ~114 Swift tests were last reported passing in project docs (December 2025 to January 2026). That report has not been re-verified.
 - `bash Scripts/handoff-status.sh` ran successfully on this branch. Its secret scan reported clean after the key removal.
@@ -38,6 +42,13 @@ Copy this for each log entry, newest first.
 ```
 
 ## Development log
+
+### 2026-12-20 · Drive A→B and community-details design · complete (device test pending)
+
+- Claude (Opus 5.5), branch `feature/drive-by-tour`, base `cbf64c5`. The owner wanted to test A→B "what will I see from the road" today, with each place's narration saved once and a dynamic intro and outro. He also asked for a design for community details, XP and moderators.
+- Core `DriveBy/*` (geometry, visibility, planner, story store, composer, scheduler). Services `RouteCorridorPOIService` and `StandardNarrationProvider`. App `DriveTourView` and `DriveTourSession`, plus a Drive tab with tag 7. Tests `DriveByTests.swift` and `DriveByServicesTests.swift`. CI `.github/workflows/ios-ci.yml`. Design doc `docs/features/COMMUNITY_DETAILS.md`. README, CONTEXT and SKILLS updated.
+- Checks: CI passed, as recorded under Evidence. The classifier was also checked against 19 sample Wikipedia descriptions in Python.
+- Open: the community slot is not fed any data (it needs the backend and a `POIKey`-keyed fact store). Grok calls for stories are not yet recorded in cost tracking. The live drive is untested on a device.
 
 ### 2026-12-20 · Handoff system, doc refresh, key removal · complete (unverified builds)
 
