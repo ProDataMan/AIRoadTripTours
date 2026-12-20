@@ -1,0 +1,4 @@
+.build/
+.swiftpm/
+*.sqlite
+Package.resolved.bak

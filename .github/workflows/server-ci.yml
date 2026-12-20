@@ -1,0 +1,35 @@
+name: Central API build and tests
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    paths: ["Server/**", ".github/workflows/server-ci.yml"]
+  pull_request:
+    paths: ["Server/**"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    container: swift:6.2-noble
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: Server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: Server/.build
+          key: server-${{ runner.os }}-${{ hashFiles('Server/Package.swift', 'Server/Package.resolved') }}
+          restore-keys: server-${{ runner.os }}-
+      - name: Build and test
+        run: |
+          set -o pipefail
+          swift build --build-tests 2>&1 | tee build.log || {
+            grep -E "error:" build.log | sort -u | head -60 | sed 's/^/::error::/'; exit 1; }
+          swift test 2>&1 | tee test.log; status=${PIPESTATUS[0]}
+          grep -E "error:|failed" test.log | sort -u | head -40 | sed 's/^/::error::/'
+          grep -E "Executed [0-9]+ tests" test.log | tail -1 | sed 's/^/::notice::/'
+          exit $status

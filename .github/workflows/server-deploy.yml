@@ -1,0 +1,93 @@
+name: Deploy Central API
+
+# Manual on purpose: deploying costs nothing extra (the app scales to zero), but it should be a decision.
+on:
+  workflow_dispatch:
+    inputs:
+      resource_group:
+        description: Azure resource group shared with the vending platform
+        default: vending-platform-rg
+      container_env:
+        description: Existing Container Apps environment to reuse
+        default: swift-vending-env-production
+      db_host:
+        description: Shared Azure Database for PostgreSQL flexible server host
+        default: swift-vending-db-production.postgres.database.azure.com
+
+env:
+  APP_NAME: central-api
+  IMAGE: ghcr.io/prodataman/central-api
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        run: |
+          docker buildx build Server \
+            --platform linux/amd64 \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            --cache-from type=registry,ref=${IMAGE}:buildcache \
+            --cache-to type=registry,ref=${IMAGE}:buildcache,mode=max \
+            --tag ${IMAGE}:${GITHUB_SHA::7} --tag ${IMAGE}:latest --push
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Create or update the container app
+        env:
+          RG: ${{ inputs.resource_group }}
+          CAE: ${{ inputs.container_env }}
+          DB_HOST: ${{ inputs.db_host }}
+          DB_PASSWORD: ${{ secrets.CENTRAL_DB_PASSWORD }}
+          ADMIN_KEY: ${{ secrets.CENTRAL_ADMIN_API_KEY }}
+          REG_KEY: ${{ secrets.CENTRAL_REGISTRATION_KEY }}
+          XAI_KEY: ${{ secrets.XAI_API_KEY }}
+        run: |
+          set -euo pipefail
+          IMAGE_TAG="${IMAGE}:${GITHUB_SHA::7}"
+          for required in DB_PASSWORD ADMIN_KEY REG_KEY; do
+            [ -n "${!required}" ] || { echo "::error::Secret for $required is missing. Run Server/infra/setup-azure.sh first."; exit 1; }
+          done
+
+          SECRETS=(db-password="$DB_PASSWORD" admin-key="$ADMIN_KEY" registration-key="$REG_KEY")
+          ENV_VARS=(DB_HOST="$DB_HOST" DB_USER=central_api DB_NAME=prototypes DB_PASSWORD=secretref:db-password
+                    ADMIN_API_KEY=secretref:admin-key REGISTRATION_KEY=secretref:registration-key AI_DAILY_LIMIT=100)
+          if [ -n "$XAI_KEY" ]; then
+            SECRETS+=(xai-key="$XAI_KEY"); ENV_VARS+=(XAI_API_KEY=secretref:xai-key)
+          fi
+
+          if az containerapp show -g "$RG" -n "$APP_NAME" --output none 2>/dev/null; then
+            az containerapp secret set -g "$RG" -n "$APP_NAME" --secrets "${SECRETS[@]}" --output none
+            az containerapp update -g "$RG" -n "$APP_NAME" --image "$IMAGE_TAG" --set-env-vars "${ENV_VARS[@]}" --output none
+          else
+            # Scale to zero, smallest size: costs nothing while idle and stays inside the free monthly grant.
+            az containerapp create -g "$RG" -n "$APP_NAME" --environment "$CAE" \
+              --image "$IMAGE_TAG" --target-port 8080 --ingress external \
+              --min-replicas 0 --max-replicas 1 --cpu 0.25 --memory 0.5Gi \
+              --secrets "${SECRETS[@]}" --env-vars "${ENV_VARS[@]}" --output none
+          fi
+
+          FQDN=$(az containerapp show -g "$RG" -n "$APP_NAME" --query properties.configuration.ingress.fqdn -o tsv)
+          echo "::notice::Central API: https://$FQDN"
+          # First request after idle wakes the app (cold start), so allow a couple of minutes.
+          for i in $(seq 1 24); do
+            if curl -fsS "https://$FQDN/health"; then echo; exit 0; fi
+            sleep 5
+          done
+          echo "::error::Health check failed; check: az containerapp logs show -g $RG -n $APP_NAME"
+          exit 1
