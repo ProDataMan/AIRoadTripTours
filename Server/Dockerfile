@@ -4,6 +4,7 @@ WORKDIR /build
 COPY Package.swift ./
 RUN swift package resolve
 COPY Sources ./Sources
+COPY Tests ./Tests
 RUN swift build -c release --static-swift-stdlib --product CentralAPI \
  && mkdir /staging \
  && cp "$(swift build -c release --show-bin-path)/CentralAPI" /staging/
