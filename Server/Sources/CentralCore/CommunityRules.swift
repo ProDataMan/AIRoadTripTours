@@ -124,6 +124,21 @@ public struct ReviewSummary: Sendable, Equatable {
     public var outdatedFlags: Int
     public var duplicateFlags: Int
 
+    public init(
+        count: Int, accuracy: Double, usefulness: Double, writing: Double, interest: Double?,
+        positiveShare: Double, unsafeFlags: Int, outdatedFlags: Int, duplicateFlags: Int
+    ) {
+        self.count = count
+        self.accuracy = accuracy
+        self.usefulness = usefulness
+        self.writing = writing
+        self.interest = interest
+        self.positiveShare = positiveShare
+        self.unsafeFlags = unsafeFlags
+        self.outdatedFlags = outdatedFlags
+        self.duplicateFlags = duplicateFlags
+    }
+
     public static let empty = ReviewSummary(
         count: 0, accuracy: 0, usefulness: 0, writing: 0, interest: nil,
         positiveShare: 0, unsafeFlags: 0, outdatedFlags: 0, duplicateFlags: 0
