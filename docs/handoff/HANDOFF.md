@@ -26,7 +26,7 @@ Branches stack: `docs/handoff-context-management` (PR #1) → `feature/drive-by-
 
 ## Evidence
 
-- 2026-12-20, `feature/central-api` at `7cc7a54`: Server CI (Linux, swift:6.2) ran 10 XCTest cases: the rules, and API flows on in-memory SQLite (submit → 5 reviews → moderator verify → narrated → XP 32/3/5). iOS CI passed with 131 Core and 5 Services tests, and the app builds with the API client. **Not yet run:** the server against real Azure Postgres, a deployment, the iOS app talking to a live server, or the Docker image smoke test (added in this commit; check its result).
+- 2026-12-20, `feature/central-api` at `7cc7a54`: Server CI (Linux, swift:6.2) ran 10 XCTest cases: the rules, and API flows on in-memory SQLite (submit → 5 reviews → moderator verify → narrated → XP 32/3/5). iOS CI passed with 131 Core and 5 Services tests, and the app builds with the API client. **Not yet run:** the server against real Azure Postgres, a deployment, the iOS app talking to a live server, (the Docker image builds and answers `/health` in CI as of `fbfaec3`).
 
 - 2026-12-20, `feature/drive-by-tour` at `ba83a17`: GitHub Actions on macOS 26 reported `** TEST SUCCEEDED **` with 131 Core tests in 30 suites and 5 Services tests in 3 suites, and the iOS app built for the simulator. **Not yet tested:** real MapKit and Wikipedia results, audio playback, GPS driving or behaviour on a device. Those need the owner's road test.
 
