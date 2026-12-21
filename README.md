@@ -21,6 +21,7 @@ AI-powered guided audio tours for road trippers and Sunday drivers. The app lear
 | Live data | Weather (OpenWeatherMap / Open-Meteo) and local news | ✅ | ✅ |
 | Offline | Downloadable tour packages, audio and image caches, connectivity monitoring | ✅ | ✅ |
 | Community | Shared tours, collaborative tours, fact contribution and voting, photos, ratings | ✅ local only | ✅ local or placeholder data |
+| Community details & XP (new) | Add details or story corrections to a sight; others review them; moderators verify; approved details are spoken after the story, with credit; XP for every step | ✅ with the Central API | ❌ |
 | Marketplace | Browse and buy creator tours, creator dashboard | ✅ local only | ⚠️ placeholder data |
 | Cost tracking | Per-call AI and API cost tracking, admin analytics, CSV export | ✅ | ✅ |
 | In-car | CarPlay / Android Auto | ✅ CarPlay | ⚠️ stubs |
@@ -41,6 +42,7 @@ Tests/                            Swift Testing suites (~114 tests)
 AIRoadTripToursIOSApp*            Xcode app shell linking AIRoadTripToursApp (project.yml for XcodeGen)
 AIRoadTripToursAndroid/           Kotlin + Jetpack Compose app (app / core / data / domain modules)
 ProjectRequirements/              Product, feature, API, architecture, server and Android specs
+Server/                           Central API: small Vapor service (shared stories, community details, XP)
 docs/handoff/                     Cross-model handoff: HANDOFF, CONTEXT, SKILLS
 Scripts/                          handoff-status.sh (context snapshot and secret scan), copy-env-file.sh
 ```
@@ -88,7 +90,7 @@ This repo is set up so that Claude, ChatGPT/Codex, Grok or a person can pick up 
 
 1. Road-test Drive A→B on a device. Re-establish an Android baseline (see HANDOFF.md).
 2. Close the Android gaps: range calculator, real marketplace data, Android Auto.
-3. Backend (Phase 5): accounts, sync, a **shared narration cache** (each place's story written once for all users), community details with XP and moderators ([design](docs/features/COMMUNITY_DETAILS.md)), and server-side AI proxying so API keys leave the client. See [PHASE_5_BACKEND.md](PHASE_5_BACKEND.md) and [ProjectRequirements/05_SERVER_ARCHITECTURE.md](ProjectRequirements/05_SERVER_ARCHITECTURE.md).
+3. **Backend, started:** [Server/](Server/README.md) is a small Vapor service on the existing Azure Postgres server and Container Apps environment, adding about $0/month. It holds accounts and XP, a **shared story cache** (each place written once for every user, by AI on the server, so the xAI key can leave the app) and community details with reviews and moderator verification ([design](docs/features/COMMUNITY_DETAILS.md)). Next: deploy it, then add photos and the moderator applications. See [PHASE_5_BACKEND.md](PHASE_5_BACKEND.md) and [ProjectRequirements/05_SERVER_ARCHITECTURE.md](ProjectRequirements/05_SERVER_ARCHITECTURE.md).
 4. Beta (TestFlight / Play internal testing), then store release. More ideas: [FUTURE_FEATURES.md](FUTURE_FEATURES.md).
 
 ## License
