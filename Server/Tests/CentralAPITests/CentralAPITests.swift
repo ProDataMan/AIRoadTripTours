@@ -76,7 +76,7 @@ final class APITests: XCTestCase {
     }
 
     private func register(_ name: String, on app: Application) async throws -> (id: UUID, token: String) {
-        let res = try await app.sendRequest(.POST, "v1/users", beforeRequest: { req in
+        let res = try await app.sendRequest(.POST, "v1/users", beforeRequest: { req async throws in
             try req.content.encode(["displayName": name])
         })
         XCTAssertEqual(res.status, .ok)
@@ -92,41 +92,41 @@ final class APITests: XCTestCase {
 
     func testHealthAndAuthRequired() async throws {
         try await withApp { app in
-            try await app.test(.GET, "health", afterResponse: { res in XCTAssertEqual(res.status, .ok) })
-            try await app.test(.GET, "v1/me", afterResponse: { res in XCTAssertEqual(res.status, .unauthorized) })
+            try await app.test(.GET, "health", afterResponse: { res async throws in XCTAssertEqual(res.status, .ok) })
+            try await app.test(.GET, "v1/me", afterResponse: { res async throws in XCTAssertEqual(res.status, .unauthorized) })
         }
     }
 
     func testStoriesAreSharedAcrossNameVariants() async throws {
         try await withApp { app in
             let user = try await register("Antoine", on: app)
-            try await app.test(.PUT, "roadtrip/v1/stories", headers: auth(user.token), beforeRequest: { req in
+            try await app.test(.PUT, "roadtrip/v1/stories", headers: auth(user.token), beforeRequest: { req async throws in
                 try req.content.encode(RoadTripStoryController.UpsertRequest(
                     name: "Palace of Fine Arts", latitude: 37.8029, longitude: -122.4484, category: "Historic Site",
                     text: "Built for the 1915 Panama-Pacific International Exposition, the palace…", source: "wikipedia", model: nil
                 ))
-            }, afterResponse: { res in XCTAssertEqual(res.status, .ok) })
+            }, afterResponse: { res async throws in XCTAssertEqual(res.status, .ok) })
 
             // A worse source never overwrites a better one.
-            try await app.test(.PUT, "roadtrip/v1/stories", headers: auth(user.token), beforeRequest: { req in
+            try await app.test(.PUT, "roadtrip/v1/stories", headers: auth(user.token), beforeRequest: { req async throws in
                 try req.content.encode(RoadTripStoryController.UpsertRequest(
                     name: "Palace of Fine Arts", latitude: 37.8029, longitude: -122.4484, category: "Historic Site",
                     text: "This is Palace of Fine Arts, a historic site.", source: "basic", model: nil
                 ))
-            }, afterResponse: { res in
+            }, afterResponse: { res async throws in
                 let story = try res.content.decode(StoryDTO.self)
                 XCTAssertEqual(story.source, "wikipedia")
             })
 
             try await app.test(.GET, "roadtrip/v1/stories/match?name=The%20Palace%20of%20Fine%20Arts&lat=37.8031&lon=-122.4480",
-                               headers: auth(user.token), afterResponse: { res in
+                               headers: auth(user.token), afterResponse: { res async throws in
                 XCTAssertEqual(res.status, .ok)
                 let story = try res.content.decode(StoryDTO.self)
                 XCTAssertTrue(story.text.hasPrefix("Built for the 1915"))
             })
 
             try await app.test(.GET, "roadtrip/v1/stories/match?name=Palace%20of%20Fine%20Arts&lat=40.0&lon=-100.0",
-                               headers: auth(user.token), afterResponse: { res in XCTAssertEqual(res.status, .notFound) })
+                               headers: auth(user.token), afterResponse: { res async throws in XCTAssertEqual(res.status, .notFound) })
         }
     }
 
@@ -140,7 +140,7 @@ final class APITests: XCTestCase {
             moderatorUser.role = UserRole.moderator.rawValue
             try await moderatorUser.save(on: app.db)
 
-            let submitted = try await app.sendRequest(.POST, "roadtrip/v1/details", headers: auth(author.token), beforeRequest: { req in
+            let submitted = try await app.sendRequest(.POST, "roadtrip/v1/details", headers: auth(author.token), beforeRequest: { req async throws in
                 try req.content.encode(RoadTripCommunityController.SubmitRequest(
                     placeName: "Palace of Fine Arts", latitude: 37.8029, longitude: -122.4484,
                     text: "The swans in the lagoon are local celebrities, and regulars know them by name.",
@@ -151,33 +151,33 @@ final class APITests: XCTestCase {
             let id = try submitted.content.decode(DetailDTO.self).id
 
             // Authors can't review their own detail.
-            try await app.test(.POST, "roadtrip/v1/details/\(id)/reviews", headers: auth(author.token), beforeRequest: { req in
+            try await app.test(.POST, "roadtrip/v1/details/\(id)/reviews", headers: auth(author.token), beforeRequest: { req async throws in
                 try req.content.encode(["accuracy": 5, "usefulness": 5, "writing": 5])
-            }, afterResponse: { res in XCTAssertEqual(res.status, .forbidden) })
+            }, afterResponse: { res async throws in XCTAssertEqual(res.status, .forbidden) })
 
             for reviewer in reviewers {
-                try await app.test(.POST, "roadtrip/v1/details/\(id)/reviews", headers: auth(reviewer.token), beforeRequest: { req in
+                try await app.test(.POST, "roadtrip/v1/details/\(id)/reviews", headers: auth(reviewer.token), beforeRequest: { req async throws in
                     try req.content.encode(["accuracy": 5, "usefulness": 5, "writing": 4, "interest": 5])
-                }, afterResponse: { res in XCTAssertEqual(res.status, .ok) })
+                }, afterResponse: { res async throws in XCTAssertEqual(res.status, .ok) })
             }
 
             let afterReviews = try await XCTUnwrapAsync(await CommunityDetail.find(id, on: app.db))
             XCTAssertEqual(afterReviews.status, DetailStatus.awaitingVerification.rawValue)
 
-            try await app.test(.POST, "roadtrip/v1/details/\(id)/verify", headers: auth(moderator.token), beforeRequest: { req in
+            try await app.test(.POST, "roadtrip/v1/details/\(id)/verify", headers: auth(moderator.token), beforeRequest: { req async throws in
                 try req.content.encode(RoadTripCommunityController.VerifyRequest(approved: true, sourceChecked: false, note: nil))
-            }, afterResponse: { res in
+            }, afterResponse: { res async throws in
                 XCTAssertEqual(res.status, .ok)
                 XCTAssertEqual(try res.content.decode(DetailDTO.self).status, DetailStatus.approved.rawValue)
             })
 
             try await app.test(.GET, "roadtrip/v1/details/for-place?name=The%20Palace%20of%20Fine%20Arts&lat=37.803&lon=-122.448",
-                               headers: auth(author.token), afterResponse: { res in
+                               headers: auth(author.token), afterResponse: { res async throws in
                 let details = try res.content.decode([RoadTripCommunityController.NarrationDetail].self)
                 XCTAssertEqual(details.map(\.contributorName), ["Maria"])
             })
 
-            try await app.test(.POST, "roadtrip/v1/details/\(id)/played", headers: auth(author.token), afterResponse: { res in
+            try await app.test(.POST, "roadtrip/v1/details/\(id)/played", headers: auth(author.token), afterResponse: { res async throws in
                 XCTAssertEqual(res.status, .noContent)
             })
 
