@@ -11,6 +11,7 @@
   input, select, textarea, button { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); }
   button { background: var(--accent); color: white; border: 0; cursor: pointer; }
   button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
   .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 8px 0; }
   .photo { display: block; max-width: 100%; max-height: 70vh; border-radius: 8px; margin: 8px 0; }
   .warning { color: #b45309; }
@@ -56,6 +57,16 @@
 <p class="muted">Reject recognizable faces, readable license plates, wrong places and anything unsafe. Rejecting deletes the image for good.</p>
 <div id="photos"><p class="muted">Moderators only.</p></div>
 
+<div id="owner" hidden>
+<h2>Moderator applications <button class="secondary" onclick="loadApplications()">Refresh</button></h2>
+<p class="muted">Approving lets someone moderate straight away, with 30 days of probation. They see your note.</p>
+<div id="applications"></div>
+
+<h2>Probation checks <button class="secondary" onclick="loadAudits()">Refresh</button></h2>
+<p class="muted">What moderators on probation decided. Marking an approval wrong also sends it back to the queue above. Rejected photos are already deleted, so only the reason is left.</p>
+<div id="audits"></div>
+</div>
+
 <h2>Recent stories <button class="secondary" onclick="loadStories()">Refresh</button></h2>
 <div id="stories"></div>
 
@@ -90,8 +101,11 @@ async function register() {
 async function loadMe() {
   try {
     const me = await api('/v1/me');
+    // Only when it first appears, so reloading XP doesn't wipe a note being typed.
+    if (me.role === 'admin' && $('owner').hidden) { loadApplications(); loadAudits(); }
+    $('owner').hidden = me.role !== 'admin';
     $('me').textContent = `Signed in as ${me.displayName} · ${me.role} · ${me.xp} XP (${me.level.replace('_', ' ')})`;
-  } catch { $('me').textContent = 'Not signed in.'; }
+  } catch { $('owner').hidden = true; $('me').textContent = 'Not signed in.'; }
 }
 
 async function submitDetail() {
@@ -198,6 +212,77 @@ async function moderatePhoto(id, approved) {
   loadPhotos(); loadMe();
 }
 
+const day = d => d ? new Date(d).toLocaleDateString() : '';
+
+async function loadApplications() {
+  try {
+    const list = await api('/roadtrip/v1/moderators/applications');
+    $('applications').innerHTML = list.length ? list.map(({ application: a, ...r }) => {
+      const pending = a.status === 'pending';
+      return `<div class="card">
+        <div><b>${esc(r.name)}</b> <span class="pill">${pending ? 'New application' : 'On probation'}</span> <span class="muted">${esc(a.homeAreaName)} · ${pending ? 'applied ' + day(a.submittedAt) : 'probation until ' + day(a.probationEndsAt)}</span></div>
+        <p>${esc(a.motivation)}</p>
+        <div class="muted">Connections: ${esc(r.connections || 'none given')}</div>
+        <div class="muted">Quiz ${a.quizScore} of 8 · ${esc(r.level.replace('_', ' '))} · ${r.requirements.filter(q => q.key !== 'quiz').map(q => `${esc(q.label)}: ${esc(q.progress)} ${q.met ? '✓' : '✗'}`).join(' · ')}</div>
+        ${pending ? '' : `<div>Checks: ${r.checksRight} right, ${r.checksWrong} wrong, ${r.checksWaiting} not marked yet</div>`}
+        <div class="row" style="margin-top:8px"><input id="an${a.id}" placeholder="Note they will see (optional)" size="40" maxlength="500">
+        ${pending ? `<button onclick="decideApplication('${a.id}', true)">Approve</button>
+          <button class="secondary" onclick="decideApplication('${a.id}', false)">Decline</button>`
+        : `<button onclick="probation('${a.id}', 'confirm')" ${r.canConfirm ? '' : 'disabled title="Available when probation ends"'}>Confirm</button>
+          <button class="secondary" onclick="probation('${a.id}', 'extend')">Extend 30 days</button>
+          <button class="secondary" onclick="probation('${a.id}', 'remove')">Remove</button>`}</div></div>`;
+    }).join('') : '<p class="muted">No applications, and nobody on probation.</p>';
+  } catch (e) { $('applications').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function decideApplication(id, approved) {
+  if (!approved && !confirm('Decline this application? They can apply again in 30 days.')) return;
+  try {
+    await api(`/roadtrip/v1/moderators/applications/${id}/decision`, { method: 'POST', body: JSON.stringify({ approved, note: $('an' + id).value || null }) });
+  } catch (e) { alert(e.message); }
+  loadApplications();
+}
+
+async function probation(id, action) {
+  if (action === 'remove' && !confirm('Remove this moderator? They can apply again in 30 days.')) return;
+  try {
+    await api(`/roadtrip/v1/moderators/applications/${id}/probation`, { method: 'POST', body: JSON.stringify({ action, note: $('an' + id).value || null }) });
+  } catch (e) { alert(e.message); }
+  loadApplications(); loadAudits();
+}
+
+async function loadAudits() {
+  try {
+    const list = await api('/roadtrip/v1/moderators/audits');
+    $('audits').innerHTML = list.length ? list.map(c => `<div class="card">
+      <div><b>${esc(c.placeName)}</b> <span class="pill">${esc(c.kind)}</span> <span class="pill">${c.approved ? 'approved' : 'rejected'}</span> <span class="muted">by ${esc(c.moderatorName)} · ${day(c.checkedAt)}</span></div>
+      ${c.text ? `<p>${esc(c.text)}</p>` : ''}
+      ${c.kind === 'photo' && c.approved ? `<div id="ap${c.id}"><button class="secondary" onclick="showAuditPhoto('${c.id}', '${c.subjectID}')">Show photo</button></div>` : ''}
+      ${c.note ? `<div class="muted">Their note: ${esc(c.note)}</div>` : ''}
+      ${/^https?:\/\//i.test(c.sourceURL || '') ? `<div class="muted"><a href="${esc(c.sourceURL)}" target="_blank" rel="noopener">source</a></div>` : ''}
+      <div class="row" style="margin-top:8px"><button onclick="markCheck('${c.id}', true)">Right call</button>
+        <button class="secondary" onclick="markCheck('${c.id}', false)">Wrong call</button></div></div>`).join('') : '<p class="muted">Nothing to audit.</p>';
+  } catch (e) { $('audits').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function showAuditPhoto(checkID, photoID) {
+  const box = $('ap' + checkID);
+  const response = await fetch(`/roadtrip/v1/photos/${photoID}/image`, { headers: { Authorization: 'Bearer ' + localStorage.getItem('centralToken') } });
+  if (!response.ok) { box.textContent = 'This photo is no longer available.'; return; }
+  const img = new Image();
+  img.className = 'photo'; img.alt = 'The checked photo';
+  img.src = URL.createObjectURL(await response.blob());
+  img.onload = () => URL.revokeObjectURL(img.src);
+  box.replaceChildren(img);
+}
+
+async function markCheck(id, correct) {
+  try {
+    await api(`/roadtrip/v1/moderators/audits/${id}`, { method: 'POST', body: JSON.stringify({ correct, note: null }) });
+  } catch (e) { alert(e.message); }
+  loadAudits(); loadApplications(); loadModeration(); loadPhotos();
+}
+
 async function loadStories() {
   try {
     const list = await api('/roadtrip/v1/stories/recent');
@@ -205,7 +290,7 @@ async function loadStories() {
   } catch (e) { $('stories').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 
-function refreshAll() { loadMe(); loadReviews(); loadModeration(); loadPhotos(); loadStories(); }
+function refreshAll() { $('owner').hidden = true; loadMe(); loadReviews(); loadModeration(); loadPhotos(); loadStories(); }
 refreshAll();
 </script>
 </body>

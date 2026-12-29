@@ -156,7 +156,10 @@ struct AdminController: RouteCollection {
         let body = try req.content.decode(RoleRequest.self)
         guard let role = UserRole(rawValue: body.role) else { throw Abort(.badRequest, reason: "Unknown role.") }
         user.role = role.rawValue
-        try await user.save(on: req.db)
+        try await req.db.transaction { db in
+            try await user.save(on: db)
+            try await ModeratorProgram.roleChanged(of: user, on: db)
+        }
         return try UserDTO(user)
     }
 }

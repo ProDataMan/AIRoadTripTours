@@ -58,6 +58,8 @@ jobs:
           REG_KEY: ${{ secrets.CENTRAL_REGISTRATION_KEY }}
           XAI_KEY: ${{ secrets.XAI_API_KEY }}
           PHOTO_URL: ${{ secrets.CENTRAL_PHOTO_CONTAINER_SAS_URL }}
+          # Repository variable. Set it to false for the full moderator bar.
+          FOUNDING: ${{ vars.CENTRAL_MODERATOR_FOUNDING_PERIOD || 'true' }}
         run: |
           set -euo pipefail
           IMAGE_TAG="${IMAGE}:${GITHUB_SHA::7}"
@@ -67,7 +69,8 @@ jobs:
 
           SECRETS=(db-password="$DB_PASSWORD" admin-key="$ADMIN_KEY" registration-key="$REG_KEY")
           ENV_VARS=(DB_HOST="$DB_HOST" DB_USER=central_api DB_NAME=prototypes DB_PASSWORD=secretref:db-password
-                    ADMIN_API_KEY=secretref:admin-key REGISTRATION_KEY=secretref:registration-key AI_DAILY_LIMIT=100)
+                    ADMIN_API_KEY=secretref:admin-key REGISTRATION_KEY=secretref:registration-key AI_DAILY_LIMIT=100
+                    MODERATOR_FOUNDING_PERIOD="$FOUNDING")
           if [ -n "$XAI_KEY" ]; then
             SECRETS+=(xai-key="$XAI_KEY"); ENV_VARS+=(XAI_API_KEY=secretref:xai-key)
           fi

@@ -301,6 +301,7 @@ struct RoadTripCommunityController: RouteCollection {
         verification.sourceChecked = body.sourceChecked ?? false
         verification.note = body.note
         try await verification.create(on: req.db)
+        try await ModeratorProgram.recordCheck(of: detail, approved: body.approved, note: body.note, by: moderator, on: req.db)
 
         if detail.detailStatus == .paused, body.approved {
             // A moderator cleared the listener reports: reset them so the detail goes back into narration.
