@@ -35,3 +35,4 @@ Then, for the next session: an in-app photo gallery and a moderator screen for p
 | Task | Branch | Who | Claimed (UTC) | Expires (UTC) |
 |---|---|---|---|---|
 | Photo gallery and moderator screen | feature/photo-gallery | Claude (Opus 5.6, laptop) | 2026-12-29 08:27 | 2026-12-29 12:27 |
+| Use the shared PostgreSQL server | infra/shared-postgres | Claude Code (Opus 5.6) | 2026-12-29 08:35 | 2026-12-29 12:35 |
