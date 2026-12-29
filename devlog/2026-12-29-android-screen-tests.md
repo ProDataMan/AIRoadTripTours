@@ -6,6 +6,7 @@
 - `TestEntryPoint.kt` is in debug builds only. It lets the tests put an admin profile in place.
 - Removed the README's known issue about three domain tests; it was fixed earlier in this PR.
 - Checks: all 9 passed on a local API 34 emulator. For CI, see the PR.
+- The first CI run found a real bug, now fixed: settings could be lost when the screen closed before the save finished. Saving interests closes the screen at once, and on CI's slower emulator that cancelled the write. `SettingsViewModel` now finishes a started save. Reproduced locally with a 1.5 s delay in the write: failed without the fix, passed with it.
 - Findings, not fixed:
   - Nobody can open Cost Analytics. It needs an admin profile, and nothing in the app creates a profile.
   - In Add Vehicle, the keyboard covers Save and Cancel until it is closed (seen on a 1080x2400 emulator). The dialog window pans instead of resizing, so making the form scroll does not help.
