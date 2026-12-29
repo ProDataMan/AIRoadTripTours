@@ -1,6 +1,6 @@
 # Project context
 
-Durable facts about AI Road Trip Tours for any contributor or AI model. Update this file when architecture, services, platform status or the status of a doc changes. Day-to-day progress goes in [HANDOFF.md](HANDOFF.md), not here.
+Durable facts about AI Road Trip Tours for any contributor or AI model. Update this file when architecture, services, platform status or the status of a doc changes. Current state goes in [STATE.md](../STATE.md) and history in [devlog/](../devlog/), not here.
 
 *Last verified against the code: 2026-12-20 at master `1bf1c88` (last code change 2026-06-08).*
 
@@ -23,9 +23,9 @@ AI Road Trip Tours is a mobile app for road trippers and Sunday drivers. It plan
 | `AIRoadTripToursIOSApp/`, `AIRoadTripToursIOSApp.xcodeproj`, `project.yml` | Thin Xcode app shell (`AIRoadTripToursIOSAppApp.swift`) that links the `AIRoadTripToursApp` product. `project.yml` is an XcodeGen spec. |
 | `AIRoadTripToursAndroid/` | Kotlin/Jetpack Compose app with Hilt, Room, Retrofit and Coil, in modules `app`, `core`, `data` and `domain`. About 193 Kotlin files and 8 unit-test files. It includes an Android Auto (`auto/`) skeleton. compileSdk/targetSdk 34, minSdk 29. |
 | `ProjectRequirements/01–06` | Requirements and architecture specs: overview, features, API integrations, architecture, server (planned) and Android. |
-| `Scripts/` | `handoff-status.sh` (context snapshot and secret scan) and `copy-env-file.sh` (meant as an Xcode build phase but **not wired into the project**). |
+| `Scripts/` | `resume.sh` (start-of-session status), `secret-scan.sh` and `copy-env-file.sh` (meant as an Xcode build phase but **not wired into the project**). |
 | `Server/` | **Central API**: a small Vapor 4 service (Fluent; Postgres in Azure, SQLite locally and in tests). Shared users, tokens and XP ledger; `/roadtrip/v1` stories (shared cache, AI written on the server under a daily cap) and community details (review → moderator verify → narrated). Rules in `Sources/CentralCore`. Static console at `/`. See Server/README.md for cost and deployment. |
-| `docs/handoff/` | Cross-model handoff: HANDOFF.md (state and log), CONTEXT.md (this file) and SKILLS.md (procedures). |
+| `AGENTS.md`, `STATE.md`, `devlog/`, `skills/` | Cross-model handoff: rules, current state and claims, session history, procedures. |
 
 ## External services and keys
 
@@ -55,7 +55,7 @@ There are about 70 Markdown files. Read only what the task needs.
 
 **Current, read when relevant**
 - `README.md`: overview, features and setup
-- `docs/handoff/*`: state, context and procedures
+- `AGENTS.md`, `STATE.md`, `skills/roadtrip-dev/SKILL.md`: rules, state and procedures
 - `ProjectRequirements/01–06`: specs (aspirational in places, check against the code)
 - Setup guides: `GETTING_API_KEYS.md`, `GOOGLE_API_SETUP.md`, `QUICK_START.md`, `IOS_APP_SETUP.md`, `CARPLAY_SETUP.md`, `AUDIO_TOUR_SETUP.md`, `VOICE_GUIDE.md`, `APP_ICON_SETUP.md`, `LAUNCH_SCREEN_SETUP.md`, `TESTING_GUIDE.md`, `OPEN_PROJECT_INSTRUCTIONS.md`, `RUN_IOS_APP_SIMPLE.md`, `AIRoadTripToursAndroid/README.md`, `AIRoadTripToursAndroid/BUILD_AND_RUN.md`, `AIRoadTripToursAndroid/ANDROID_STUDIO_SETUP.md`
 
@@ -67,7 +67,7 @@ There are about 70 Markdown files. Read only what the task needs.
 - Plans: `FUTURE_FEATURES.md`, `PHASE_5_BACKEND.md`, `PRODUCTION_APP.md`
 
 **Historical snapshots, skip unless you are investigating history** (each is marked with a banner)
-- `PROJECT_STATUS.md` was replaced by HANDOFF.md, and the old Dec 2025 content was removed.
+- `PROJECT_STATUS.md` was replaced by STATE.md, and the old Dec 2025 content was removed.
 - `TODO_SESSION_CONTINUATION.md` (Jan 2026 map-zoom session log), `MVP_SUMMARY.md`, `IOS_APP_READY.md`, `IOS_APP_RUNNING.md`, `CREATE_IOS_APP.md`, `DIRECTORY_STRUCTURE_FIX.md`, `PACKAGE_REFERENCE_FIX.md`
 - Android: `SPRINT_1/2/3_COMPLETE.md`, `MVP_COMPLETE.md`, `BUILD_CONFIGURATION_COMPLETE.md`, `ROADMAP.md`, `ANDROID_FEATURE_PARITY.md` (says 26%, which is outdated), `ANDROID_HIGH_PRIORITY_FEATURES_IMPLEMENTATION.md`, and `PLATFORM_FEATURE_PARITY_ANALYSIS.md` at the root (closer to current but unverified)
 
@@ -77,7 +77,7 @@ There are about 70 Markdown files. Read only what the task needs.
 - **Server CI:** `.github/workflows/server-ci.yml` runs on Linux (swift:6.2): the 10 server tests plus a Docker image build and `/health` smoke test. Deployment is `.github/workflows/server-deploy.yml`, run manually.
 - **iOS CI:** `.github/workflows/ios-ci.yml` runs on GitHub's macOS 26 runner. It runs the package tests on an iPhone simulator and builds the app. Check results with `gh api repos/ProDataMan/AIRoadTripTours/commits/<sha>/check-runs`; errors are surfaced as annotations. There is no Android CI yet.
 - **Stories are cached on each device:** `FileStandardNarrationStore` saves them locally. A story is shared across users only once a backend stores the same records. Wikipedia-sourced stories are CC BY-SA, so attribution must be shown (the Drive list does this).
-- **Two incompatible fact designs:** `UserContributedFact` is keyed by a POI UUID that changes on every search. The new community-details design ([docs/features/COMMUNITY_DETAILS.md](../features/COMMUNITY_DETAILS.md)) keys facts by `POIKey`.
+- **Two incompatible fact designs:** `UserContributedFact` is keyed by a POI UUID that changes on every search. The new community-details design ([docs/features/COMMUNITY_DETAILS.md](features/COMMUNITY_DETAILS.md)) keys facts by `POIKey`.
 - `Scripts/copy-env-file.sh` is not an Xcode build phase, so `.env` is not bundled into device builds. Set keys in a local (unshared) scheme, or wire up the script.
 - Several large binaries are committed (`AIRoadTripTours.mp4` plus three copies of `LaunchVideo.mp4` at about 1.2 MB each, and PNG icons). Consider Git LFS or deduplicating them.
 - iOS `CollaborativeTourView` has nine TODO actions (add POI, permissions, invitations) that need a backend.
