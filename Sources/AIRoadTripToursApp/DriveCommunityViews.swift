@@ -100,6 +100,9 @@ struct CommunityDetailComposerView: View {
     let session: DriveTourSession
     let stop: DriveByStop
     let isCorrection: Bool
+    /// What the listener heard and flagged, shown above the form.
+    var heardText: String?
+    var onSent: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
 
     @State private var text = ""
@@ -112,6 +115,9 @@ struct CommunityDetailComposerView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let heardText {
+                    Section("What you heard") { Text(heardText).font(.callout) }
+                }
                 Section {
                     TextEditor(text: $text)
                         .frame(minHeight: 140)
@@ -152,6 +158,7 @@ struct CommunityDetailComposerView: View {
                     isCorrection: isCorrection,
                     sourceURL: sourceURL.isEmpty ? nil : sourceURL
                 )
+                onSent()
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription
