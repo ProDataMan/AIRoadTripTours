@@ -53,12 +53,15 @@ Make yourself admin or moderator:
 curl -X POST https://<url>/v1/admin/users/<your-user-id>/role -H "X-Admin-Key: <admin key>" \
   -H "Content-Type: application/json" -d '{"role":"admin"}'
 ```
+After that, travelers apply in the app (Drive → Server → Become a moderator), and you decide in the web console, signed in with an admin account.
+
 Your user id appears at `GET /v1/me` (the console shows your name and role).
 
 ## Configuration (environment variables)
 
 `DB_HOST`, `DB_PORT` (5432), `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_TLS` (`require` or `disable`). Without `DB_HOST` the service uses SQLite (`SQLITE_PATH`).
 `ADMIN_API_KEY`, `REGISTRATION_KEY`, `XAI_API_KEY`, `XAI_MODEL` (default `grok-4`; a smaller model cuts cost), `AI_DAILY_LIMIT` (100), `AUTO_MIGRATE` (`true`).
+`MODERATOR_FOUNDING_PERIOD` (`true`): while it's on, a 7-day-old account with no strikes and a passed quiz can apply to moderate. `false` asks for the full bar in `ModeratorRules.swift`. To change it on Azure, set the repository variable `CENTRAL_MODERATOR_FOUNDING_PERIOD` and run the deploy workflow.
 `PHOTO_CONTAINER_SAS_URL` (private Azure Blob container) or `PHOTO_DIR` (a folder) turns on sight photos. In production, uploads answer 503 until one is set. In development, photos go to `Server/photos/` (ignored by git). The SAS from `setup-azure.sh` lasts a year; run the script again and redeploy to renew it.
 
 ## API
@@ -86,6 +89,11 @@ All routes except `/health` and `POST /v1/users` need `Authorization: Bearer <to
 | `GET /roadtrip/v1/photos/:id/image` | The JPEG. Unapproved photos are visible only to their author and moderators |
 | `GET /roadtrip/v1/photos/moderation-queue`, `POST …/photos/:id/moderate` `{approved, note?}` | Moderators: check photos for faces, license plates, wrong places and safety (+5). The queue includes the place's coordinates and any report reasons. The author sees the note. The author gets +5 on approval. Rejecting deletes the image |
 | `POST /roadtrip/v1/photos/:id/report`, `DELETE …/photos/:id` | 3 reports hide a photo until it's checked again; authors can remove their own |
+| `GET /roadtrip/v1/moderators/program` | Applying to moderate: what's met, the guidelines, the quiz (without answers) and your application |
+| `POST /roadtrip/v1/moderators/quiz` `{version, answers}` | Marked by the server: 7 of 8 passes, one try per 24 hours |
+| `POST /roadtrip/v1/moderators/applications` `{motivation, homeAreaName, homeLatitude, homeLongitude, connections?}`, `POST …/moderators/step-down` | Apply; stop being a moderator |
+| `GET /roadtrip/v1/moderators/applications`, `POST …/applications/:id/decision` `{approved, note?}`, `POST …/applications/:id/probation` `{action: confirm, extend or remove, note?}` | Admin: decide, then end or extend the 30-day probation |
+| `GET /roadtrip/v1/moderators/audits`, `POST …/audits/:id` `{correct, note?}` | Admin: mark what moderators on probation decided. A wrong approval goes back to the queue |
 | `GET /v1/admin/stats`, `GET /v1/admin/users`, `POST /v1/admin/users/:id/role` | Admin (`X-Admin-Key` or an admin user) |
 
-The rules (thresholds, weights, XP amounts) live in `Sources/CentralCore/CommunityRules.swift`, with no Vapor code in that file.
+The rules (thresholds, weights, XP amounts) live in `Sources/CentralCore/CommunityRules.swift`, and the moderator bar and quiz in `ModeratorRules.swift`, with no Vapor code in either file.

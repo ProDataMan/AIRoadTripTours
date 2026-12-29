@@ -14,6 +14,7 @@ import Vapor
 /// - `XAI_API_KEY`, `XAI_MODEL` (default `grok-4`), `AI_DAILY_LIMIT` (default 100): server-side story writing.
 /// - `PHOTO_CONTAINER_SAS_URL` (private Azure Blob container) or `PHOTO_DIR` (local folder): sight photos.
 ///   In production, uploads are off until one is set. In development they go to `photos/`.
+/// - `MODERATOR_FOUNDING_PERIOD`: `false` switches moderator applications to the full bar (see `ModeratorRules`).
 /// - `AUTO_MIGRATE`: `false` to skip migrations at startup.
 public func configure(_ app: Application) async throws {
     if let host = Environment.get("DB_HOST") {
@@ -45,6 +46,7 @@ public func configure(_ app: Application) async throws {
     app.migrations.add(CreateSharedTables())
     app.migrations.add(CreateRoadTripTables())
     app.migrations.add(CreateRoadTripPhotos())
+    app.migrations.add(CreateRoadTripModerators())
 
     if Environment.get("AUTO_MIGRATE") != "false" {
         try await app.autoMigrate()
@@ -65,4 +67,5 @@ func routes(_ app: Application) throws {
     try app.register(collection: RoadTripStoryController())
     try app.register(collection: RoadTripCommunityController())
     try app.register(collection: RoadTripPhotoController())
+    try app.register(collection: RoadTripModeratorController())
 }

@@ -334,7 +334,8 @@ struct RoadTripPhotoController: RouteCollection {
     /// Moderators reject photos with recognizable faces or license plates, wrong places and unsafe content.
     @Sendable
     func moderate(req: Request) async throws -> PhotoDTO {
-        let moderatorID = try req.requireRole(.moderator).requireID()
+        let moderator = try req.requireRole(.moderator)
+        let moderatorID = try moderator.requireID()
         let photo = try await findPhoto(req)
         let photoID = try photo.requireID()
         guard photo.authorID != moderatorID else {
@@ -352,6 +353,7 @@ struct RoadTripPhotoController: RouteCollection {
         photo.moderatorID = moderatorID
         photo.moderatorNote = body.note.map { String($0.prefix(500)) }
         try await photo.save(on: req.db)
+        try await ModeratorProgram.recordCheck(of: photo, approved: body.approved, note: photo.moderatorNote, by: moderator, on: req.db)
         // Start the report count again, so an earlier batch can't hide a photo that was just checked.
         try await PhotoReport.query(on: req.db).filter(\.$photoID == photoID).delete()
 

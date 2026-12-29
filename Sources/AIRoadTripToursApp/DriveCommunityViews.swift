@@ -37,6 +37,11 @@ struct ServerSettingsView: View {
                             }
                         }
                     }
+                    Section("Community moderators") {
+                        NavigationLink { ModeratorProgramView(session: session) } label: {
+                            Label(account.isModerator ? "Moderator program" : "Become a moderator", systemImage: "person.badge.shield.checkmark")
+                        }
+                    }
                 } else {
                     Section {
                         TextField("https://central-api….azurecontainerapps.io", text: $url)

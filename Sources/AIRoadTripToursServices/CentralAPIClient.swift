@@ -283,6 +283,84 @@ public actor CentralAPIClient {
         try await sendNoContent("DELETE", "roadtrip/v1/photos/\(id.uuidString)")
     }
 
+    // MARK: - Moderator program
+
+    public struct ModeratorProgram: Codable, Sendable {
+        public struct Requirement: Codable, Sendable {
+            public let key: String
+            public let label: String
+            public let progress: String
+            public let met: Bool
+        }
+
+        public struct Question: Codable, Sendable {
+            public let text: String
+            public let options: [String]
+        }
+
+        public struct Quiz: Codable, Sendable {
+            public let version: Int
+            public let passMark: Int
+            public let questions: [Question]
+            public let passed: Bool
+            public let lastScore: Int?
+            /// Set after a failed attempt, until the next one is allowed.
+            public let retryAt: Date?
+        }
+
+        public struct Application: Codable, Sendable {
+            /// pending, declined, probation, confirmed, removed or stepped_down
+            public let status: String
+            public let note: String?
+            public let probationEndsAt: Date?
+        }
+
+        public let isModerator: Bool
+        public let canStepDown: Bool
+        public let canApply: Bool
+        public let reapplyAt: Date?
+        public let requirements: [Requirement]
+        public let guidelines: [String]
+        public let quiz: Quiz
+        public let application: Application?
+    }
+
+    public struct QuizResult: Codable, Sendable {
+        public let score: Int
+        public let passed: Bool
+        public let retryAt: Date?
+    }
+
+    public func moderatorProgram() async throws -> ModeratorProgram {
+        try await send("GET", "roadtrip/v1/moderators/program")
+    }
+
+    /// The server marks the quiz. `answers` holds the chosen option for each question, in order.
+    public func submitModeratorQuiz(version: Int, answers: [Int]) async throws -> QuizResult {
+        struct Body: Encodable { let version: Int; let answers: [Int] }
+        return try await send("POST", "roadtrip/v1/moderators/quiz", body: Body(version: version, answers: answers))
+    }
+
+    public func applyToModerate(
+        motivation: String, homeAreaName: String, homeLatitude: Double, homeLongitude: Double, connections: String
+    ) async throws {
+        struct Body: Encodable {
+            let motivation: String
+            let homeAreaName: String
+            let homeLatitude: Double
+            let homeLongitude: Double
+            let connections: String
+        }
+        try await sendNoContent("POST", "roadtrip/v1/moderators/applications", body: Body(
+            motivation: motivation, homeAreaName: homeAreaName,
+            homeLatitude: homeLatitude, homeLongitude: homeLongitude, connections: connections
+        ))
+    }
+
+    public func stepDownAsModerator() async throws {
+        try await sendNoContent("POST", "roadtrip/v1/moderators/step-down")
+    }
+
     // MARK: - Transport
 
     private struct ServerError: Decodable { let reason: String? }
