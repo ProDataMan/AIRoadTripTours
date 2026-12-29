@@ -57,6 +57,7 @@ jobs:
           ADMIN_KEY: ${{ secrets.CENTRAL_ADMIN_API_KEY }}
           REG_KEY: ${{ secrets.CENTRAL_REGISTRATION_KEY }}
           XAI_KEY: ${{ secrets.XAI_API_KEY }}
+          PHOTO_URL: ${{ secrets.CENTRAL_PHOTO_CONTAINER_SAS_URL }}
         run: |
           set -euo pipefail
           IMAGE_TAG="${IMAGE}:${GITHUB_SHA::7}"
@@ -69,6 +70,9 @@ jobs:
                     ADMIN_API_KEY=secretref:admin-key REGISTRATION_KEY=secretref:registration-key AI_DAILY_LIMIT=100)
           if [ -n "$XAI_KEY" ]; then
             SECRETS+=(xai-key="$XAI_KEY"); ENV_VARS+=(XAI_API_KEY=secretref:xai-key)
+          fi
+          if [ -n "$PHOTO_URL" ]; then
+            SECRETS+=(photo-url="$PHOTO_URL"); ENV_VARS+=(PHOTO_CONTAINER_SAS_URL=secretref:photo-url)
           fi
 
           if az containerapp show -g "$RG" -n "$APP_NAME" --output none 2>/dev/null; then

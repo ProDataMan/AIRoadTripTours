@@ -12,6 +12,8 @@ import Vapor
 /// - `ADMIN_API_KEY`: enables the admin endpoints.
 /// - `REGISTRATION_KEY`: when set, creating an account needs this key (keeps strangers out of a prototype).
 /// - `XAI_API_KEY`, `XAI_MODEL` (default `grok-4`), `AI_DAILY_LIMIT` (default 100): server-side story writing.
+/// - `PHOTO_CONTAINER_SAS_URL` (private Azure Blob container) or `PHOTO_DIR` (local folder): sight photos.
+///   In production, uploads are off until one is set. In development they go to `photos/`.
 /// - `AUTO_MIGRATE`: `false` to skip migrations at startup.
 public func configure(_ app: Application) async throws {
     if let host = Environment.get("DB_HOST") {
@@ -42,6 +44,7 @@ public func configure(_ app: Application) async throws {
 
     app.migrations.add(CreateSharedTables())
     app.migrations.add(CreateRoadTripTables())
+    app.migrations.add(CreateRoadTripPhotos())
 
     if Environment.get("AUTO_MIGRATE") != "false" {
         try await app.autoMigrate()
@@ -50,6 +53,7 @@ public func configure(_ app: Application) async throws {
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory, defaultFile: "index.html"))
     app.routes.defaultMaxBodySize = "256kb"
 
+    try app.configurePhotoStore()
     try routes(app)
 }
 
@@ -60,4 +64,5 @@ func routes(_ app: Application) throws {
     try app.register(collection: AdminController())
     try app.register(collection: RoadTripStoryController())
     try app.register(collection: RoadTripCommunityController())
+    try app.register(collection: RoadTripPhotoController())
 }

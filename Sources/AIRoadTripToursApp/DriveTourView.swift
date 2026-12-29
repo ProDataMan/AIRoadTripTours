@@ -14,6 +14,7 @@ public struct DriveTourView: View {
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var showServerSettings = false
     @State private var composing: ComposeTarget?
+    @State private var addingPhotoTo: DriveByStop?
 
     private struct ComposeTarget: Identifiable {
         let stop: DriveByStop
@@ -59,6 +60,9 @@ public struct DriveTourView: View {
             }
             .sheet(item: $composing) { target in
                 CommunityDetailComposerView(session: session, stop: target.stop, isCorrection: target.isCorrection)
+            }
+            .sheet(item: $addingPhotoTo) { stop in
+                SightPhotoUploadView(session: session, stop: stop)
             }
             .task { await session.refreshAccount() }
         }
@@ -205,13 +209,16 @@ public struct DriveTourView: View {
                             Button {
                                 composing = ComposeTarget(stop: stop, isCorrection: true)
                             } label: { Label("Suggest a correction", systemImage: "exclamationmark.bubble") }
+                            Button {
+                                addingPhotoTo = stop
+                            } label: { Label("Add a photo", systemImage: "photo.badge.plus") }
                         }
                     }
             }
         } header: {
             Text("\(plan.stops.count) sights in order")
         } footer: {
-            Text("Tap a sight to hear its full narration (intro, story, community details, outro). Touch and hold to add a community detail or suggest a correction (needs the server). \(plan.hiddenCandidateCount) nearby places were skipped as not visible from the road or too close to another sight.")
+            Text("Tap a sight to hear its full narration (intro, story, community details, outro). Touch and hold to add a community detail or photo, or suggest a correction (needs the server). \(plan.hiddenCandidateCount) nearby places were skipped as not visible from the road or too close to another sight.")
         }
     }
 
