@@ -36,4 +36,5 @@ Then, for the next session: Android screen tests on an emulator in CI (there are
 
 | Task | Branch | Who | Claimed (UTC) | Expires (UTC) |
 |---|---|---|---|---|
+| Android screen tests on an emulator (PR #5) | feature/android-usage-tracking | Claude Code (Opus 5.6, laptop) | 2026-12-29 09:50 | 2026-12-29 13:50 |
 | Use the shared PostgreSQL server | infra/shared-postgres | Claude Code (Opus 5.6) | 2026-12-29 08:35 | 2026-12-29 12:35 |
