@@ -1,31 +1,25 @@
-# Portable development skills
+---
+name: roadtrip-dev
+description: Build, test, port and debug the AI Road Trip Tours iOS app, Android app and Central API.
+---
+
+# Road trip development skills
 
 Procedures that any coding assistant or person can run from this repository. They need no vendor-specific memory, plugins or accounts. When you discover a repeatable procedure, add it here.
 
-## 1. Take over a session (any model)
+## 1. Take over a session
 
-```sh
-bash Scripts/handoff-status.sh        # branch, commits, dirty files, Resume here, secret scan
-git log --stat -3                     # what the last contributor touched
-```
-
-Then read *Resume here* in HANDOFF.md and [CONTEXT.md](CONTEXT.md). Use the context-budget list in CONTEXT.md to avoid loading historical docs. Confirm that the stated next task still matches the code before you start.
+Run `bash Scripts/resume.sh`, then follow *Start of every session* in [AGENTS.md](../../AGENTS.md). Use the context-budget list in [CONTEXT.md](../../docs/CONTEXT.md) to avoid loading historical docs, and confirm that the next action in STATE.md still matches the code.
 
 ## 2. Hand off, or checkpoint before your context runs low
 
-1. Stop editing once a unit of work compiles or is clearly marked partial.
-2. Rewrite *Resume here* with today's date, the branch, the state and **one** concrete next action with its starting file.
-3. Append a log entry using the template in HANDOFF.md. Record checks you actually ran and checks still pending.
-4. Run `bash Scripts/handoff-status.sh --scan`, then commit the handoff together with the code and push (when authorised).
-5. Give the next contributor the branch name and the restart prompt from AGENTS.md.
-
-If you are close to the limit, a short but accurate entry is better than none. Note "partial" and list unfinished edits.
+Follow *Checkpoint* in [AGENTS.md](../../AGENTS.md), and run `bash Scripts/secret-scan.sh` before you commit. If you are close to the limit, a short but accurate devlog entry marked "partial" is better than none.
 
 ## 3. Configure API keys safely
 
 - **Swift/iOS:** `cp .env.example .env` and fill it in (it is gitignored). When running from Xcode, you can instead add keys under Edit Scheme → Run → Environment Variables in a **non-shared** scheme. The shared scheme carries a disabled placeholder `SET_LOCALLY_DO_NOT_COMMIT`. Never enable it with a real value and commit it.
 - **Android:** `cp AIRoadTripToursAndroid/gradle.properties.example AIRoadTripToursAndroid/gradle.properties` and fill it in (gitignored). Code reads keys from `BuildConfig.*`. Never put a key in a Kotlin constant.
-- Before committing, run `bash Scripts/handoff-status.sh --scan`. To install it as a pre-commit hook, see the header of the script.
+- Before committing, run `bash Scripts/secret-scan.sh`. To install it as a pre-commit hook, see the header of the script.
 - If a key ever reaches GitHub, rotate it in the provider console first, then clean the files. History cleanup (`git filter-repo`) needs the owner's approval.
 
 ## 4. Build and test the Swift package (macOS, Xcode 26.x)
@@ -55,7 +49,7 @@ cd AIRoadTripToursAndroid
 ./gradlew installDebug           # device or emulator attached
 ```
 
-This needs JDK 17 and Android SDK 34. A cloud workspace without the SDK cannot verify Android changes, so say so in the handoff.
+This needs JDK 17 and Android SDK 34. A cloud workspace without the SDK cannot verify Android changes, so say so in the devlog entry.
 
 ## 7. Port a feature from iOS to Android
 
@@ -74,7 +68,7 @@ This needs JDK 17 and Android SDK 34. A cloud workspace without the SDK cannot v
 
 ## 9. Keep docs truthful
 
-When you finish a feature, update README.md (features and status), CONTEXT.md (architecture, services and doc status) and HANDOFF.md (log). Do not add a new root-level `*_COMPLETE.md` or session-log file. That history belongs in the HANDOFF.md log.
+When you finish a feature, update README.md (features and status), CONTEXT.md (architecture, services and doc status) and the devlog. Do not add a new root-level `*_COMPLETE.md` or session-log file. That history belongs in `devlog/`.
 
 ## 10. Test Drive A→B
 

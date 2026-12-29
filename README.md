@@ -4,7 +4,7 @@ AI-powered guided audio tours for road trippers and Sunday drivers. The app lear
 
 > **Status: pre-release prototype (December 2026).** The iOS app is the reference implementation and runs in simulators and on devices from Xcode. The Android app has most screens in place but is not yet at full parity. There is no backend, so community and marketplace data is stored on the device. Nothing has been published to the App Store or Play Store.
 >
-> **Contributors and AI assistants:** start with [AGENTS.md](AGENTS.md). Current state and the next task are in [docs/handoff/HANDOFF.md](docs/handoff/HANDOFF.md).
+> **Contributors and AI assistants:** start with [AGENTS.md](AGENTS.md). Current state and the next task are in [STATE.md](STATE.md).
 
 ## Features
 
@@ -27,7 +27,7 @@ AI-powered guided audio tours for road trippers and Sunday drivers. The app lear
 | In-car | CarPlay / Android Auto | ✅ CarPlay | ⚠️ stubs |
 | History & stats | Tour history, statistics | ✅ | ✅ history |
 
-✅ implemented · ⚠️ partial. Implemented means the code exists. See HANDOFF.md for what has actually been verified recently.
+✅ implemented · ⚠️ partial. Implemented means the code exists. See STATE.md for what has actually been verified recently.
 
 ## Repository layout
 
@@ -43,8 +43,11 @@ AIRoadTripToursIOSApp*            Xcode app shell linking AIRoadTripToursApp (pr
 AIRoadTripToursAndroid/           Kotlin + Jetpack Compose app (app / core / data / domain modules)
 ProjectRequirements/              Product, feature, API, architecture, server and Android specs
 Server/                           Central API: small Vapor service (shared stories, community details, XP)
-docs/handoff/                     Cross-model handoff: HANDOFF, CONTEXT, SKILLS
-Scripts/                          handoff-status.sh (context snapshot and secret scan), copy-env-file.sh
+AGENTS.md, STATE.md               Cross-model handoff: rules, then current state, next action and claims
+devlog/                           History, one file per session
+skills/roadtrip-dev/              Reusable build, test, porting and API procedures
+docs/CONTEXT.md                   Architecture, services and which docs are current
+Scripts/                          resume.sh (start of session), secret-scan.sh, copy-env-file.sh
 ```
 
 ## Getting started
@@ -74,21 +77,22 @@ cd AIRoadTripToursAndroid
 ./gradlew assembleDebug test
 ```
 
-More detail: [QUICK_START.md](QUICK_START.md), [IOS_APP_SETUP.md](IOS_APP_SETUP.md), [CARPLAY_SETUP.md](CARPLAY_SETUP.md), [AIRoadTripToursAndroid/README.md](AIRoadTripToursAndroid/README.md) and [docs/handoff/SKILLS.md](docs/handoff/SKILLS.md).
+More detail: [QUICK_START.md](QUICK_START.md), [IOS_APP_SETUP.md](IOS_APP_SETUP.md), [CARPLAY_SETUP.md](CARPLAY_SETUP.md), [AIRoadTripToursAndroid/README.md](AIRoadTripToursAndroid/README.md) and [the development skill](skills/roadtrip-dev/SKILL.md).
 
 ## Working across AI models
 
-This repo is set up so that Claude, ChatGPT/Codex, Grok or a person can pick up the work from the repository alone:
+Claude, ChatGPT, Gemini, Grok or a person can pick up the work from the repository alone, on any device:
 
-- **[AGENTS.md](AGENTS.md):** universal entry point and the checkpoint rule (update the handoff before stopping or running out of context). `CLAUDE.md` and `GROK.md` point to it.
-- **[HANDOFF.md](docs/handoff/HANDOFF.md):** *Resume here*, decisions, evidence and a dated log with a checkpoint template.
-- **[CONTEXT.md](docs/handoff/CONTEXT.md):** architecture, services and a *context budget* that marks which of the ~70 docs are current and which are historical.
-- **[SKILLS.md](docs/handoff/SKILLS.md):** portable build, test, porting and handoff procedures.
-- **`bash Scripts/handoff-status.sh`:** one-command orientation (branch, commits, dirty files, *Resume here*) plus a secret scan. Use `--scan` as a pre-commit hook.
+- **[AGENTS.md](AGENTS.md):** entry point, guardrails and the shared workflow (claims, checkpoints, verification). `CLAUDE.md`, `CHATGPT.md`, `GEMINI.md` and `GROK.md` point to it.
+- **[STATE.md](STATE.md):** current state, next action and claims, on one screen.
+- **[devlog/](devlog/):** history, one file per session.
+- **[skills/roadtrip-dev/SKILL.md](skills/roadtrip-dev/SKILL.md):** build, test, porting and API procedures.
+- **[docs/CONTEXT.md](docs/CONTEXT.md):** architecture, services and a *context budget* that marks which of the ~70 docs are current and which are historical.
+- **`bash Scripts/resume.sh`:** start of session (fetch, branch status, STATE.md, open PRs, CI). **`bash Scripts/secret-scan.sh`:** run before every commit.
 
 ## Roadmap
 
-1. Road-test Drive A→B on a device. Re-establish an Android baseline (see HANDOFF.md).
+1. Road-test Drive A→B on a device. Re-establish an Android baseline (see STATE.md).
 2. Close the Android gaps: range calculator, real marketplace data, Android Auto.
 3. **Backend, started:** [Server/](Server/README.md) is a small Vapor service on the existing Azure Postgres server and Container Apps environment, adding about $0/month. It holds accounts and XP, a **shared story cache** (each place written once for every user, by AI on the server, so the xAI key can leave the app) and community details with reviews and moderator verification ([design](docs/features/COMMUNITY_DETAILS.md)). Next: deploy it, then add photos and the moderator applications. See [PHASE_5_BACKEND.md](PHASE_5_BACKEND.md) and [ProjectRequirements/05_SERVER_ARCHITECTURE.md](ProjectRequirements/05_SERVER_ARCHITECTURE.md).
 4. Beta (TestFlight / Play internal testing), then store release. More ideas: [FUTURE_FEATURES.md](FUTURE_FEATURES.md).
