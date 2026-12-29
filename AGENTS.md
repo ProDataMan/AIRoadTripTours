@@ -2,8 +2,6 @@
 
 Model-independent entry point for every contributor and client. No earlier conversation is needed: the repository holds everything.
 
-**Note:** until the open PR stack (#1 → #2 → #3 → #4) merges, `STATE.md` lives on `chore/handoff-standard` instead of master; read and edit it there. Delete this note once it is on master.
-
 **Read first:** [STATE.md](STATE.md) (current state, next action, claims) · [project context](docs/CONTEXT.md) (architecture, services, which docs are current) · [development skill](skills/roadtrip-dev/SKILL.md) · [README.md](README.md) · [Central API](Server/README.md) · [requirements](ProjectRequirements/). Most root-level `*.md` files are historical snapshots; CONTEXT.md says which to skip. History and past decisions are in [devlog/](devlog/).
 
 ## Project guardrails
