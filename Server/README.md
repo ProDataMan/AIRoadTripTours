@@ -84,7 +84,7 @@ All routes except `/health` and `POST /v1/users` need `Authorization: Bearer <to
 | `POST /roadtrip/v1/photos?placeName&lat&lon&licenseVersion=1` (+ `caption`, `capturedLat`, `capturedLon`, `heading`, `takenAt`, `setting`, `device`) | Upload a photo; the body is the JPEG. Metadata inside the file is removed. Private until a moderator approves it |
 | `GET /roadtrip/v1/photos/for-place?name&lat&lon`, `GET …/photos/mine` | Approved photos of a place; your own uploads |
 | `GET /roadtrip/v1/photos/:id/image` | The JPEG. Unapproved photos are visible only to their author and moderators |
-| `GET /roadtrip/v1/photos/moderation-queue`, `POST …/photos/:id/moderate` `{approved, note?}` | Moderators: check photos for faces, license plates, wrong places and safety (+5). The author gets +5 on approval. Rejecting deletes the image |
+| `GET /roadtrip/v1/photos/moderation-queue`, `POST …/photos/:id/moderate` `{approved, note?}` | Moderators: check photos for faces, license plates, wrong places and safety (+5). The queue includes the place's coordinates and any report reasons. The author sees the note. The author gets +5 on approval. Rejecting deletes the image |
 | `POST /roadtrip/v1/photos/:id/report`, `DELETE …/photos/:id` | 3 reports hide a photo until it's checked again; authors can remove their own |
 | `GET /v1/admin/stats`, `GET /v1/admin/users`, `POST /v1/admin/users/:id/role` | Admin (`X-Admin-Key` or an admin user) |
 
