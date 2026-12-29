@@ -129,9 +129,11 @@ class XAIServiceTest {
         }
     }
 
-    @Test
-    fun `test generatePOITeaser handles API error response`() = runTest {
-        // Arrange
+    private suspend fun teaserErrorFor(status: Int): String? {
+        val httpException = mockk<retrofit2.HttpException>()
+        coEvery { httpException.code() } returns status
+        coEvery { httpException.response() } returns null
+        coEvery { mockApi.createChatCompletion(any()) } throws httpException
         val poi = POI(
             id = "test-poi",
             name = "Test Location",
@@ -139,22 +141,21 @@ class XAIServiceTest {
             category = POICategory.RESTAURANT,
             description = "Test restaurant"
         )
-
-        val httpException = mockk<retrofit2.HttpException>()
-        coEvery { httpException.code() } returns 401
-        coEvery { httpException.response() } returns null
-        coEvery { mockApi.createChatCompletion(any()) } throws httpException
-
-        // Act
         val result = service.generatePOITeaser(poi, maxLength = 200)
-
-        // Assert
         assertTrue("Result should be error", result.isError)
-        result.onError { error ->
-            println("❌ HTTP error: ${error.message}")
-            assertTrue("Error should mention xAI API error", error.message?.contains("xAI API error") == true)
-            assertTrue("Error should include status code", error.message?.contains("401") == true)
-        }
+        return result.exceptionOrNull()?.message
+    }
+
+    @Test
+    fun `a 401 tells the user to check the API key`() = runTest {
+        val message = teaserErrorFor(401)
+        assertTrue(message, message?.contains("xAI API authentication failed. Check your API key.") == true)
+    }
+
+    @Test
+    fun `other HTTP errors include the status code`() = runTest {
+        val message = teaserErrorFor(500)
+        assertTrue(message, message?.contains("xAI API error (500)") == true)
     }
 
     @Test

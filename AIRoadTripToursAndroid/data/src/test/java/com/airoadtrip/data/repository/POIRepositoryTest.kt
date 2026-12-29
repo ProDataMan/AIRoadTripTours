@@ -220,7 +220,7 @@ class POIRepositoryTest {
 
         // Assert
         assertTrue(result is Result.Error)
-        assertTrue((result as Result.Error).message?.contains("not found") == true)
+        assertEquals("POI not found: unknown_poi", result.exceptionOrNull()?.message)
     }
 
     @Test
