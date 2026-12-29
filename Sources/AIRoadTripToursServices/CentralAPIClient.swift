@@ -231,7 +231,8 @@ public actor CentralAPIClient {
         if !query.isEmpty {
             components?.queryItems = query
             // URLComponents leaves "+" as is, but servers read it as a space.
-            components?.percentEncodedQuery = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            let encodedQuery = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            components?.percentEncodedQuery = encodedQuery
         }
         guard let url = components?.url else { throw ClientError.notConfigured }
 
