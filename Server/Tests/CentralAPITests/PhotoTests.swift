@@ -158,6 +158,46 @@ final class PhotoAPITests: XCTestCase {
         }
     }
 
+    func testModerationQueueShowsReportsAndNotesReachOnlyTheAuthor() async throws {
+        try await withApp { app, _ in
+            let author = try await user("Maria", on: app)
+            let mod = try await user("Mod", role: .moderator, on: app)
+            let queue = "roadtrip/v1/photos/moderation-queue"
+            let id = try await upload(jpeg(), as: author.headers, on: app).content.decode(PhotoDTO.self).id
+
+            let refused = try await status(.GET, queue, as: author.headers, on: app)
+            XCTAssertEqual(refused, .forbidden)
+            var waiting = try await app.sendRequest(.GET, queue, headers: mod.headers).content.decode([PhotoReviewDTO].self)
+            XCTAssertEqual(waiting.map(\.photo.id), [id])
+            XCTAssertEqual(waiting.first?.reportCount, 0)
+            XCTAssertEqual(waiting.first?.latitude, 37.8029)
+
+            _ = try await moderate(id, approved: true, as: mod.headers, on: app)
+            waiting = try await app.sendRequest(.GET, queue, headers: mod.headers).content.decode([PhotoReviewDTO].self)
+            XCTAssertTrue(waiting.isEmpty)
+
+            for (name, reason) in [("A", "Shows a face"), ("B", "Wrong place"), ("C", "")] {
+                let reporter = try await user(name, on: app)
+                _ = try await app.sendRequest(.POST, "roadtrip/v1/photos/\(id)/report", headers: reporter.headers, beforeRequest: { req async throws in
+                    try req.content.encode(["reason": reason])
+                })
+            }
+            waiting = try await app.sendRequest(.GET, queue, headers: mod.headers).content.decode([PhotoReviewDTO].self)
+            XCTAssertEqual(waiting.first?.reportCount, 3)
+            XCTAssertEqual(Set(waiting.first?.reportReasons ?? []), ["Shows a face", "Wrong place"])
+
+            _ = try await app.sendRequest(.POST, "roadtrip/v1/photos/\(id)/moderate", headers: mod.headers, beforeRequest: { req async throws in
+                try req.content.encode(RoadTripPhotoController.ModerateRequest(approved: true, note: "Nice light"))
+            })
+            let mine = try await app.sendRequest(.GET, "roadtrip/v1/photos/mine", headers: author.headers).content.decode([PhotoDTO].self)
+            XCTAssertEqual(mine.map(\.isMine), [true])
+            XCTAssertEqual(mine.first?.moderatorNote, "Nice light")
+            let theirs = try await app.sendRequest(.GET, forPlace, headers: mod.headers).content.decode([PhotoDTO].self)
+            XCTAssertEqual(theirs.map(\.isMine), [false])
+            XCTAssertNil(theirs.first?.moderatorNote)
+        }
+    }
+
     func testUploadChecks() async throws {
         try await withApp { app, _ in
             let author = try await user("Maria", on: app)

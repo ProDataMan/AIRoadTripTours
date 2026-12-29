@@ -29,6 +29,14 @@ struct ServerSettingsView: View {
                         }
                         Button("Sign out", role: .destructive) { session.signOutOfServer() }
                     }
+                    Section("Photos") {
+                        NavigationLink { MySightPhotosView() } label: { Label("Your photos", systemImage: "photo.stack") }
+                        if account.isModerator {
+                            NavigationLink { PhotoModerationView(session: session) } label: {
+                                Label("Photos to check", systemImage: "checkmark.shield")
+                            }
+                        }
+                    }
                 } else {
                     Section {
                         TextField("https://central-api….azurecontainerapps.io", text: $url)

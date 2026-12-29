@@ -12,6 +12,8 @@
   button { background: var(--accent); color: white; border: 0; cursor: pointer; }
   button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
   .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 8px 0; }
+  .photo { display: block; max-width: 100%; max-height: 70vh; border-radius: 8px; margin: 8px 0; }
+  .warning { color: #b45309; }
   .muted { color: var(--muted); font-size: 13px; } .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   label { font-size: 13px; } .pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); }
 </style>
@@ -49,6 +51,10 @@
 
 <h2>Moderation queue <button class="secondary" onclick="loadModeration()">Refresh</button></h2>
 <div id="moderation" class="muted">Moderators only.</div>
+
+<h2>Photos to check <button class="secondary" onclick="loadPhotos()">Refresh</button></h2>
+<p class="muted">Reject recognizable faces, readable license plates, wrong places and anything unsafe. Rejecting deletes the image for good.</p>
+<div id="photos" class="muted">Moderators only.</div>
 
 <h2>Recent stories <button class="secondary" onclick="loadStories()">Refresh</button></h2>
 <div id="stories"></div>
@@ -100,7 +106,7 @@ async function submitDetail() {
 function detailCard(d, actions) {
   return `<div class="card"><div><b>${esc(d.placeName)}</b> <span class="pill">${esc(d.kind)}</span> <span class="pill">${esc(d.status)}</span></div>
     <p>${esc(d.text)}</p>
-    <div class="muted">by ${esc(d.authorName)} · ${d.reviewCount} reviews · accuracy ${d.accuracy.toFixed(1)} · usefulness ${d.usefulness.toFixed(1)} · writing ${d.writing.toFixed(1)}${d.sourceURL ? ` · <a href="${esc(d.sourceURL)}" target="_blank" rel="noopener">source</a>` : ''}</div>
+    <div class="muted">by ${esc(d.authorName)} · ${d.reviewCount} reviews · accuracy ${d.accuracy.toFixed(1)} · usefulness ${d.usefulness.toFixed(1)} · writing ${d.writing.toFixed(1)}${/^https?:\/\//i.test(d.sourceURL || '') ? ` · <a href="${esc(d.sourceURL)}" target="_blank" rel="noopener">source</a>` : ''}</div>
     ${actions}</div>`;
 }
 
@@ -148,6 +154,50 @@ async function verify(id, approved) {
   } catch (e) { alert(e.message); }
 }
 
+const rejectReasons = ['Recognizable face', 'Readable license plate', 'Wrong place', 'Unsafe or inappropriate', 'Poor quality'];
+let photoURLs = [], photoLoad = 0;
+
+async function loadPhotos() {
+  const load = ++photoLoad;
+  try {
+    const list = await api('/roadtrip/v1/photos/moderation-queue');
+    if (load !== photoLoad) return;
+    photoURLs.forEach(URL.revokeObjectURL); photoURLs = [];
+    $('photos').innerHTML = list.length ? list.map(({ photo: p, latitude, longitude, reportCount, reportReasons }) => `<div class="card">
+      <div><b>${esc(p.placeName)}</b> <a class="muted" href="https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}" target="_blank" rel="noopener">map</a></div>
+      ${reportCount ? `<div class="warning">Reported by ${reportCount}${reportReasons.length ? ': ' + reportReasons.map(esc).join(' · ') : ''}</div>` : ''}
+      <img class="photo" id="img${p.id}" alt="Photo of ${esc(p.placeName)}, loading">
+      ${p.caption ? `<p>${esc(p.caption)}</p>` : ''}
+      <div class="muted">by ${esc(p.contributorName)} · ${p.width} × ${p.height}</div>
+      <div class="row" style="margin-top:8px">
+        <button id="ok${p.id}" disabled onclick="moderatePhoto('${p.id}', true)">Approve</button>
+        <label>Reason <select id="why${p.id}">${rejectReasons.map(r => `<option>${r}</option>`).join('')}</select></label>
+        <button class="secondary" onclick="moderatePhoto('${p.id}', false)">Reject and delete</button></div></div>`).join('') : '<p class="muted">No photos to check.</p>';
+    // Images need the token, so they can't be plain <img src> links. Approve unlocks once the photo is visible.
+    for (const { photo: p } of list) {
+      const response = await fetch(`/roadtrip/v1/photos/${p.id}/image`, { headers: { Authorization: 'Bearer ' + localStorage.getItem('centralToken') } });
+      if (load !== photoLoad) return;
+      const img = $('img' + p.id);
+      if (!img) continue;
+      if (!response.ok) { img.alt = 'This photo could not be loaded.'; continue; }
+      const url = URL.createObjectURL(await response.blob());
+      if (load !== photoLoad) { URL.revokeObjectURL(url); return; }
+      photoURLs.push(url);
+      img.onload = () => { img.alt = 'Photo of ' + p.placeName; $('ok' + p.id).disabled = false; };
+      img.src = url;
+    }
+  } catch (e) { if (load === photoLoad) $('photos').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function moderatePhoto(id, approved) {
+  const note = approved ? null : $('why' + id).value;
+  if (!approved && !confirm(`Reject this photo (${note}) and delete the image? This can't be undone.`)) return;
+  try {
+    await api(`/roadtrip/v1/photos/${id}/moderate`, { method: 'POST', body: JSON.stringify({ approved, note }) });
+  } catch (e) { alert(e.message); }
+  loadPhotos(); loadMe();
+}
+
 async function loadStories() {
   try {
     const list = await api('/roadtrip/v1/stories/recent');
@@ -155,7 +205,7 @@ async function loadStories() {
   } catch (e) { $('stories').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
 }
 
-function refreshAll() { loadMe(); loadReviews(); loadModeration(); loadStories(); }
+function refreshAll() { loadMe(); loadReviews(); loadModeration(); loadPhotos(); loadStories(); }
 refreshAll();
 </script>
 </body>

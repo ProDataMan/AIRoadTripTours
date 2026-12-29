@@ -15,6 +15,7 @@ public struct DriveTourView: View {
     @State private var showServerSettings = false
     @State private var composing: ComposeTarget?
     @State private var addingPhotoTo: DriveByStop?
+    @State private var viewingPhotosOf: DriveByStop?
 
     private struct ComposeTarget: Identifiable {
         let stop: DriveByStop
@@ -63,6 +64,9 @@ public struct DriveTourView: View {
             }
             .sheet(item: $addingPhotoTo) { stop in
                 SightPhotoUploadView(session: session, stop: stop)
+            }
+            .sheet(item: $viewingPhotosOf) { stop in
+                SightPhotoGalleryView(session: session, stop: stop)
             }
             .task { await session.refreshAccount() }
         }
@@ -210,6 +214,9 @@ public struct DriveTourView: View {
                                 composing = ComposeTarget(stop: stop, isCorrection: true)
                             } label: { Label("Suggest a correction", systemImage: "exclamationmark.bubble") }
                             Button {
+                                viewingPhotosOf = stop
+                            } label: { Label("See photos", systemImage: "photo.on.rectangle.angled") }
+                            Button {
                                 addingPhotoTo = stop
                             } label: { Label("Add a photo", systemImage: "photo.badge.plus") }
                         }
@@ -235,6 +242,17 @@ public struct DriveTourView: View {
                 Text(stop.poi.category.rawValue + " · " + sourceText(for: stop))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+            if session.account != nil {
+                Spacer(minLength: 0)
+                Button {
+                    viewingPhotosOf = stop
+                } label: {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Photos of \(stop.poi.name)")
             }
         }
     }

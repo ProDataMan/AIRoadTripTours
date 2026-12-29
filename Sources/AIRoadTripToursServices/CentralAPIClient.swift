@@ -57,6 +57,9 @@ public actor CentralAPIClient {
         public let role: String
         public let xp: Int
         public let level: String
+
+        /// Moderators, senior moderators and admins can check photos and details.
+        public var isModerator: Bool { ["moderator", "senior_moderator", "admin"].contains(role) }
     }
 
     public struct Story: Codable, Sendable {
@@ -216,6 +219,68 @@ public actor CentralAPIClient {
         request.httpBody = photo.jpeg
         request.timeoutInterval = 120
         return try decoder.decode(SubmittedPhoto.self, from: try await perform(request))
+    }
+
+    public struct SightPhoto: Codable, Sendable, Identifiable, Hashable {
+        public let id: UUID
+        public let placeName: String
+        public let caption: String?
+        public let contributorName: String
+        /// in_review, approved or rejected
+        public let status: String
+        public let width: Int
+        public let height: Int
+        /// Only sent to the person who uploaded the photo.
+        public let moderatorNote: String?
+        public let isMine: Bool
+    }
+
+    public struct PhotoToReview: Codable, Sendable, Identifiable {
+        public let photo: SightPhoto
+        public let latitude: Double
+        public let longitude: Double
+        public let reportCount: Int
+        public let reportReasons: [String]
+        public var id: UUID { photo.id }
+    }
+
+    /// Approved photos of a sight, newest first.
+    public func photos(for poi: POI) async throws -> [SightPhoto] {
+        try await send("GET", "roadtrip/v1/photos/for-place", query: [
+            URLQueryItem(name: "name", value: poi.name),
+            URLQueryItem(name: "lat", value: String(poi.location.latitude)),
+            URLQueryItem(name: "lon", value: String(poi.location.longitude)),
+        ])
+    }
+
+    /// Everything the signed-in user uploaded, in any status.
+    public func myPhotos() async throws -> [SightPhoto] {
+        try await send("GET", "roadtrip/v1/photos/mine")
+    }
+
+    public func photosToReview() async throws -> [PhotoToReview] {
+        try await send("GET", "roadtrip/v1/photos/moderation-queue")
+    }
+
+    public func photoData(id: UUID) async throws -> Data {
+        try await perform(makeRequest(
+            "GET", "roadtrip/v1/photos/\(id.uuidString)/image", query: [], body: nil, headers: ["Accept": "image/jpeg"], authenticated: true
+        ))
+    }
+
+    /// Approves a photo, or rejects it and deletes the image. The uploader sees the note.
+    public func moderatePhoto(id: UUID, approved: Bool, note: String?) async throws {
+        struct Body: Encodable { let approved: Bool; let note: String? }
+        try await sendNoContent("POST", "roadtrip/v1/photos/\(id.uuidString)/moderate", body: Body(approved: approved, note: note))
+    }
+
+    public func reportPhoto(id: UUID, reason: String) async throws {
+        struct Body: Encodable { let reason: String }
+        try await sendNoContent("POST", "roadtrip/v1/photos/\(id.uuidString)/report", body: Body(reason: reason))
+    }
+
+    public func deletePhoto(id: UUID) async throws {
+        try await sendNoContent("DELETE", "roadtrip/v1/photos/\(id.uuidString)")
     }
 
     // MARK: - Transport

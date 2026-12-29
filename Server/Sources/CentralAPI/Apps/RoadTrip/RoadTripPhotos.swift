@@ -102,8 +102,10 @@ struct PhotoDTO: Content {
     let height: Int
     let moderatorNote: String?
     let createdAt: Date?
+    /// Whether the person asking uploaded it, and so can remove it.
+    let isMine: Bool
 
-    init(_ photo: SightPhoto) throws {
+    init(_ photo: SightPhoto, viewerID: UUID) throws {
         id = try photo.requireID()
         placeName = photo.placeName
         caption = photo.caption
@@ -111,9 +113,22 @@ struct PhotoDTO: Content {
         status = photo.status
         width = photo.width
         height = photo.height
-        moderatorNote = photo.moderatorNote
+        // The note is for the author; nobody else needs to read it.
+        moderatorNote = photo.authorID == viewerID ? photo.moderatorNote : nil
         createdAt = photo.createdAt
+        isMine = photo.authorID == viewerID
     }
+}
+
+/// What a moderator needs to decide on a photo.
+struct PhotoReviewDTO: Content {
+    let photo: PhotoDTO
+    /// Where the place is, not where the photo was taken: the capture location stays private.
+    let latitude: Double
+    let longitude: Double
+    /// How many people reported it since it was last approved. Zero for a new upload.
+    let reportCount: Int
+    let reportReasons: [String]
 }
 
 /// Photos of sights: upload, moderator check, gallery. Images are private until a moderator approves them.
@@ -233,13 +248,14 @@ struct RoadTripPhotoController: RouteCollection {
             try? await store.delete(key: key, client: req.client)
             throw error
         }
-        return try PhotoDTO(photo)
+        return try PhotoDTO(photo, viewerID: userID)
     }
 
     // MARK: - Read
 
     @Sendable
     func forPlace(req: Request) async throws -> [PhotoDTO] {
+        let viewerID = try req.requireUser().requireID()
         guard let name = req.query[String.self, at: "name"],
               let lat = req.query[Double.self, at: "lat"],
               let lon = req.query[Double.self, at: "lon"] else {
@@ -255,29 +271,42 @@ struct RoadTripPhotoController: RouteCollection {
                 PlaceName.distanceMeters(lat1: lat, lon1: lon, lat2: $0.latitude, lon2: $0.longitude) <= PlaceName.matchRadiusMeters
             }
             .prefix(50)
-            .map { try PhotoDTO($0) }
+            .map { try PhotoDTO($0, viewerID: viewerID) }
     }
 
     @Sendable
     func mine(req: Request) async throws -> [PhotoDTO] {
-        try await SightPhoto.query(on: req.db)
-            .filter(\.$authorID == req.requireUser().requireID())
+        let userID = try req.requireUser().requireID()
+        return try await SightPhoto.query(on: req.db)
+            .filter(\.$authorID == userID)
             .sort(\.$createdAt, .descending)
             .limit(100)
             .all()
-            .map { try PhotoDTO($0) }
+            .map { try PhotoDTO($0, viewerID: userID) }
     }
 
     @Sendable
-    func moderationQueue(req: Request) async throws -> [PhotoDTO] {
+    func moderationQueue(req: Request) async throws -> [PhotoReviewDTO] {
         let moderatorID = try req.requireRole(.moderator).requireID()
-        return try await SightPhoto.query(on: req.db)
+        let photos = try await SightPhoto.query(on: req.db)
             .filter(\.$status == PhotoStatus.inReview.rawValue)
             .filter(\.$authorID != moderatorID)
             .sort(\.$createdAt, .ascending)
             .limit(50)
             .all()
-            .map { try PhotoDTO($0) }
+        let ids = try photos.map { try $0.requireID() }
+        let reports = ids.isEmpty ? [] : try await PhotoReport.query(on: req.db).filter(\.$photoID ~~ ids).all()
+        let reportsByPhoto = Dictionary(grouping: reports, by: \.photoID)
+        return try photos.map { photo in
+            let photoReports = reportsByPhoto[try photo.requireID()] ?? []
+            return PhotoReviewDTO(
+                photo: try PhotoDTO(photo, viewerID: moderatorID),
+                latitude: photo.latitude,
+                longitude: photo.longitude,
+                reportCount: photoReports.count,
+                reportReasons: photoReports.compactMap(\.reason).filter { !$0.isEmpty }
+            )
+        }
     }
 
     @Sendable
@@ -321,7 +350,7 @@ struct RoadTripPhotoController: RouteCollection {
         }
         photo.status = (body.approved ? PhotoStatus.approved : .rejected).rawValue
         photo.moderatorID = moderatorID
-        photo.moderatorNote = body.note
+        photo.moderatorNote = body.note.map { String($0.prefix(500)) }
         try await photo.save(on: req.db)
         // Start the report count again, so an earlier batch can't hide a photo that was just checked.
         try await PhotoReport.query(on: req.db).filter(\.$photoID == photoID).delete()
@@ -331,7 +360,7 @@ struct RoadTripPhotoController: RouteCollection {
             try await awardOnce(.photoApproved, to: photo.authorID, photoID: photoID, on: req.db)
         }
         try await awardOnce(.moderatorVerification, to: moderatorID, photoID: photoID, on: req.db)
-        return try PhotoDTO(photo)
+        return try PhotoDTO(photo, viewerID: moderatorID)
     }
 
     /// Three reports hide an approved photo until a moderator checks it again.

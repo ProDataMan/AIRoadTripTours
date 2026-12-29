@@ -370,6 +370,7 @@ public final class DriveTourSession {
     }
 
     public func signOutOfServer() {
+        SightPhotoLoader.shared.clear()
         CentralAPIClient.Settings.setToken(nil)
         account = nil
     }
