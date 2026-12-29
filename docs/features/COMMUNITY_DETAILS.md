@@ -127,6 +127,7 @@ Daily caps on review XP and probation for new accounts (their reviews count less
 
 ## What exists today
 
+- Sight photos: upload from the Drive tab (touch and hold a sight), stored on the Central API with the license version, capture location, heading, time and device. A moderator checks each one before it's shown. Not built yet: a gallery in the app, a moderator screen for photos, videos, and automatic face or license plate removal (moderators reject those photos for now).
 - `DriveByNarrationComposer` has the **Community** slot, with credit and a limit of 2 details. It is wired into the drive player but is not fed any data yet.
 - `UserContributedFact`, `FactVote`, `RewardAction` and `CommunityFactsView` hold an earlier, simpler design (10 upvotes counts as verified, everything stored on the phone, facts keyed by a POI UUID that changes on every search). Moving to this design means:
   1. Key facts by `POIKey` (normalized name plus location) instead of UUID.

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import AIRoadTripToursCore
 import AIRoadTripToursServices
@@ -143,6 +144,116 @@ struct CommunityDetailComposerView: View {
                 errorMessage = error.localizedDescription
             }
             isSending = false
+        }
+    }
+}
+
+/// Add a photo of one sight.
+@available(iOS 17.0, *)
+struct SightPhotoUploadView: View {
+    let session: DriveTourSession
+    let stop: DriveByStop
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selection: PhotosPickerItem?
+    @State private var photo: PreparedSightPhoto?
+    @State private var caption = ""
+    @State private var sharesCaptureDetails = true
+    @State private var acceptsTerms = false
+    @State private var isWorking = false
+    @State private var isSent = false
+    @State private var errorMessage: String?
+
+    private static let maximumCaptionLength = 200
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if isSent {
+                    Section {
+                        Label("Thanks! A moderator checks your photo before other travelers see it. +5 XP if it's approved.", systemImage: "checkmark.circle.fill")
+                    }
+                } else {
+                    photoSection
+                    Section("Caption (optional)") {
+                        TextField("What does it show?", text: $caption, axis: .vertical)
+                        if caption.count > Self.maximumCaptionLength {
+                            Text("\(caption.count)/\(Self.maximumCaptionLength)").font(.footnote).foregroundStyle(.red)
+                        }
+                    }
+                    Section {
+                        Toggle("Share where and when it was taken", isOn: $sharesCaptureDetails)
+                        Toggle("I took this photo and accept the photo terms", isOn: $acceptsTerms)
+                    } footer: {
+                        Text("Photo terms: you allow AI Road Trip Tours to show this photo to other travelers and to use it in 3-D reconstructions of this place. Location, direction, time and phone model help with that; other travelers never see them. Please avoid recognizable faces and license plates.")
+                    }
+                }
+                if let errorMessage {
+                    Section { Text(errorMessage).foregroundStyle(.red).font(.footnote) }
+                }
+            }
+            .navigationTitle(stop.poi.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if isSent {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Upload") { upload() }
+                            .disabled(photo == nil || !acceptsTerms || isWorking || caption.count > Self.maximumCaptionLength)
+                    }
+                }
+            }
+            .task(id: selection) { await loadSelection() }
+        }
+    }
+
+    private var photoSection: some View {
+        Section {
+            if let photo, let image = UIImage(data: photo.jpeg) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 260)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Selected photo")
+            }
+            PhotosPicker(selection: $selection, matching: .images) {
+                Label(photo == nil ? "Choose a photo" : "Choose a different photo", systemImage: "photo.on.rectangle")
+            }
+            .disabled(isWorking)
+            if isWorking { ProgressView() }
+        }
+    }
+
+    private func loadSelection() async {
+        guard let selection else { return }
+        isWorking = true
+        errorMessage = nil
+        photo = nil
+        let data = try? await selection.loadTransferable(type: Data.self)
+        let prepared = await Task.detached { data.flatMap(SightPhotoPreparer.prepare) }.value
+        guard !Task.isCancelled else { return }
+        photo = prepared
+        if prepared == nil { errorMessage = "That photo couldn't be opened. Please choose another one." }
+        isWorking = false
+    }
+
+    private func upload() {
+        guard var photo else { return }
+        if !sharesCaptureDetails { photo = PreparedSightPhoto(jpeg: photo.jpeg) }
+        let toSend = photo
+        isWorking = true
+        errorMessage = nil
+        Task {
+            do {
+                try await session.submitPhoto(for: stop, photo: toSend, caption: caption.trimmingCharacters(in: .whitespacesAndNewlines))
+                isSent = true
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isWorking = false
         }
     }
 }

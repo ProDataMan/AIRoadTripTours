@@ -11,6 +11,7 @@ The service stays deliberately small: one container, one database, bearer tokens
 | Database | A new `prototypes` database with its own `central_api` login on the **existing** vending-platform PostgreSQL flexible server (Burstable B1ms) | $0: the server is already paid for (about $15–16/month, covered by vending) |
 | API container | Azure Container Apps in the **existing** environment, scale-to-zero, 0.25 vCPU / 0.5 GiB, max 1 replica | About $0: with light use it stays inside the monthly free grant (180k vCPU-seconds, 360k GiB-seconds, 2M requests) |
 | Container image | GitHub Container Registry (`ghcr.io/prodataman/central-api`) | $0 for a public package |
+| Sight photos (optional) | A private container in a small Standard_LRS storage account, created only if you say yes in `setup-azure.sh` | Pennies: roughly $0.02 per GB. Photos are at most 5 MB, 20 per person per day |
 | AI stories (optional) | xAI from the server, capped by `AI_DAILY_LIMIT` (default 100 calls/day) | Pay per use. Each place is written once and then shared, so this only grows with new places |
 
 The trade-off of scale-to-zero is that the first request after the service has been idle takes a few seconds to start the container (the app waits up to 45 seconds). If that becomes annoying, `--min-replicas 1` costs roughly $10–15/month at this size.
@@ -23,7 +24,14 @@ Isolation from vending production: a separate database and a separate login that
 cd Server
 swift run CentralAPI serve           # SQLite file central.sqlite, http://127.0.0.1:8080
 open http://127.0.0.1:8080           # community console
-swift test                           # 10 tests: rules plus API flows on in-memory SQLite
+swift test                           # 18 tests: rules plus API flows on in-memory SQLite
+```
+
+On Ubuntu, if the build stops with `'memory' file not found`, clang picked a GCC version without C++ headers. Install the matching `libstdc++-<version>-dev`, or point at the version that has them:
+
+```sh
+G=/usr/lib/gcc/x86_64-linux-gnu/11
+swift test -Xcc --gcc-install-dir=$G -Xcxx --gcc-install-dir=$G -Xlinker -L$G
 ```
 
 To try it with the iOS app in the simulator, open the Drive tab, tap **Server** (top right) and enter `http://127.0.0.1:8080` with any display name.
@@ -51,6 +59,7 @@ Your user id appears at `GET /v1/me` (the console shows your name and role).
 
 `DB_HOST`, `DB_PORT` (5432), `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_TLS` (`require` or `disable`). Without `DB_HOST` the service uses SQLite (`SQLITE_PATH`).
 `ADMIN_API_KEY`, `REGISTRATION_KEY`, `XAI_API_KEY`, `XAI_MODEL` (default `grok-4`; a smaller model cuts cost), `AI_DAILY_LIMIT` (100), `AUTO_MIGRATE` (`true`).
+`PHOTO_CONTAINER_SAS_URL` (private Azure Blob container) or `PHOTO_DIR` (a folder) turns on sight photos. In production, uploads answer 503 until one is set. In development, photos go to `Server/photos/` (ignored by git). The SAS from `setup-azure.sh` lasts a year; run the script again and redeploy to renew it.
 
 ## API
 
@@ -72,6 +81,11 @@ All routes except `/health` and `POST /v1/users` need `Authorization: Bearer <to
 | `POST /roadtrip/v1/details/:id/verify` `{approved, sourceChecked?, note?}` | Moderators: verify (+5, or +10 with a source) |
 | `POST /roadtrip/v1/details/:id/report` | Listener "that's wrong". 3 reports pause the detail |
 | `POST /roadtrip/v1/details/:id/played` | Count a narration. The author gets +10 on the first play and +1 per 100 plays |
+| `POST /roadtrip/v1/photos?placeName&lat&lon&licenseVersion=1` (+ `caption`, `capturedLat`, `capturedLon`, `heading`, `takenAt`, `setting`, `device`) | Upload a photo; the body is the JPEG. Metadata inside the file is removed. Private until a moderator approves it |
+| `GET /roadtrip/v1/photos/for-place?name&lat&lon`, `GET …/photos/mine` | Approved photos of a place; your own uploads |
+| `GET /roadtrip/v1/photos/:id/image` | The JPEG. Unapproved photos are visible only to their author and moderators |
+| `GET /roadtrip/v1/photos/moderation-queue`, `POST …/photos/:id/moderate` `{approved, note?}` | Moderators: check photos for faces, license plates, wrong places and safety (+5). The author gets +5 on approval. Rejecting deletes the image |
+| `POST /roadtrip/v1/photos/:id/report`, `DELETE …/photos/:id` | 3 reports hide a photo until it's checked again; authors can remove their own |
 | `GET /v1/admin/stats`, `GET /v1/admin/users`, `POST /v1/admin/users/:id/role` | Admin (`X-Admin-Key` or an admin user) |
 
 The rules (thresholds, weights, XP amounts) live in `Sources/CentralCore/CommunityRules.swift`, with no Vapor code in that file.

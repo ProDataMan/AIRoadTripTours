@@ -183,6 +183,41 @@ public actor CentralAPIClient {
         try await sendNoContent("POST", "roadtrip/v1/details/\(id.uuidString)/report", body: Body(reason: reason))
     }
 
+    // MARK: - Photos
+
+    /// The photo terms shown in the upload sheet. Keep in step with `PhotoRules.licenseVersion` on the server.
+    public static let photoLicenseVersion = 1
+
+    public struct SubmittedPhoto: Codable, Sendable {
+        public let id: UUID
+        public let status: String
+    }
+
+    /// Uploads a photo of a sight. A moderator checks it before anyone else can see it.
+    public func uploadPhoto(for poi: POI, photo: PreparedSightPhoto, caption: String?) async throws -> SubmittedPhoto {
+        var query = [
+            URLQueryItem(name: "placeName", value: poi.name),
+            URLQueryItem(name: "lat", value: String(poi.location.latitude)),
+            URLQueryItem(name: "lon", value: String(poi.location.longitude)),
+            URLQueryItem(name: "licenseVersion", value: String(Self.photoLicenseVersion)),
+        ]
+        func add(_ name: String, _ value: String?) {
+            if let value, !value.isEmpty { query.append(URLQueryItem(name: name, value: value)) }
+        }
+        add("caption", caption)
+        add("capturedLat", photo.latitude.map { String($0) })
+        add("capturedLon", photo.longitude.map { String($0) })
+        add("heading", photo.heading.map { String($0) })
+        add("takenAt", photo.takenAt.map { String($0.timeIntervalSince1970) })
+        add("device", photo.device)
+
+        var request = try makeRequest("POST", "roadtrip/v1/photos", query: query, body: nil, headers: [:], authenticated: true)
+        request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
+        request.httpBody = photo.jpeg
+        request.timeoutInterval = 120
+        return try decoder.decode(SubmittedPhoto.self, from: try await perform(request))
+    }
+
     // MARK: - Transport
 
     private struct ServerError: Decodable { let reason: String? }
@@ -193,7 +228,11 @@ public actor CentralAPIClient {
     ) throws -> URLRequest {
         guard let base = Settings.baseURL else { throw ClientError.notConfigured }
         var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query }
+        if !query.isEmpty {
+            components?.queryItems = query
+            // URLComponents leaves "+" as is, but servers read it as a space.
+            components?.percentEncodedQuery = components?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         guard let url = components?.url else { throw ClientError.notConfigured }
 
         var request = URLRequest(url: url)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup for the Central API on the owner's existing Azure resources. Run it on your Mac.
 #
-# What it does (nothing here creates a paid resource):
+# What it does (nothing here creates a paid resource, except photo storage, which it asks about first):
 #   1. Finds the existing PostgreSQL flexible server and Container Apps environment (shared with the vending platform).
 #   2. Creates a separate database `prototypes` and a login `central_api` that can only use that database.
 #   3. Generates the API secrets and stores them as GitHub Actions secrets for the deploy workflow.
@@ -65,7 +65,30 @@ SQL
 echo "== Checking the new login"
 PGPASSWORD="$DB_PASSWORD" psql "host=$PG_HOST port=5432 dbname=$DB_NAME user=$DB_USER sslmode=require" -c "select current_user, current_database();"
 
+# Photos are optional, and the only step here that creates a new billable resource.
+PHOTO_URL=""
+echo "== Photo storage (optional)"
+echo "   Creates a Standard_LRS storage account: roughly \$0.02 per GB each month plus tiny per-request charges."
+read -r -p "Set up photo storage now? [y/N] " answer
+if [[ "$answer" =~ ^[Yy]$ ]]; then
+  STORAGE=$(az storage account list -g "$RG" --query "[?tags.app=='roadtrip-photos'].name | [0]" -o tsv)
+  if [ -z "$STORAGE" ]; then
+    STORAGE="roadtripphotos$(openssl rand -hex 4)"
+    az storage account create -g "$RG" -n "$STORAGE" --sku Standard_LRS --kind StorageV2 --https-only true \
+      --min-tls-version TLS1_2 --allow-blob-public-access false --tags app=roadtrip-photos --output none
+  fi
+  STORAGE_KEY=$(az storage account keys list -g "$RG" -n "$STORAGE" --query "[0].value" -o tsv)
+  AZURE_STORAGE_KEY="$STORAGE_KEY" az storage container create --account-name "$STORAGE" -n photos --output none
+  # Access to this one container only. It expires in a year: run this script again to renew it.
+  EXPIRY=$(date -u -v+1y +%Y-%m-%dT%H:%MZ 2>/dev/null || date -u -d '+1 year' +%Y-%m-%dT%H:%MZ)
+  SAS=$(AZURE_STORAGE_KEY="$STORAGE_KEY" az storage container generate-sas --account-name "$STORAGE" -n photos \
+    --permissions rcwd --expiry "$EXPIRY" --https-only -o tsv)
+  PHOTO_URL="https://$STORAGE.blob.core.windows.net/photos?$SAS"
+  echo "   Photos go to $STORAGE/photos. Access expires $EXPIRY."
+fi
+
 echo "== Storing GitHub Actions secrets in $REPO"
+[ -z "$PHOTO_URL" ] || gh secret set CENTRAL_PHOTO_CONTAINER_SAS_URL -R "$REPO" --body "$PHOTO_URL"
 gh secret set CENTRAL_DB_PASSWORD -R "$REPO" --body "$DB_PASSWORD"
 gh secret set CENTRAL_ADMIN_API_KEY -R "$REPO" --body "$ADMIN_KEY"
 gh secret set CENTRAL_REGISTRATION_KEY -R "$REPO" --body "$REG_KEY"

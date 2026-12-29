@@ -380,6 +380,11 @@ public final class DriveTourSession {
         await refreshAccount()
     }
 
+    /// Uploads a photo of a sight for a moderator to check.
+    public func submitPhoto(for stop: DriveByStop, photo: PreparedSightPhoto, caption: String?) async throws {
+        _ = try await CentralAPIClient.shared.uploadPhoto(for: stop.poi, photo: photo, caption: caption)
+    }
+
     private func cancelNarration() {
         narrationTask?.cancel()
         narrationTask = nil
