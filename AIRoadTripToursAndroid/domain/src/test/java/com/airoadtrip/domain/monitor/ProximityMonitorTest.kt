@@ -26,13 +26,13 @@ class ProximityMonitorTest {
     @Test
     fun `estimatedTimeToArrival returns correct ETA with known speed`() {
         val currentLocation = Location(latitude = 37.7749, longitude = -122.4194) // San Francisco
-        val poi = createTestPOI(latitude = 37.8044, longitude = -122.2712) // Oakland, ~10 miles
+        val poi = createTestPOI(latitude = 37.8044, longitude = -122.2712) // Oakland, 8.35 miles in a straight line
         val speed = 60.0 // mph
 
         val eta = proximityMonitor.estimatedTimeToArrival(currentLocation, poi, speed)
 
-        // Should be approximately 10 minutes (600 seconds) at 60 mph
-        assertTrue("ETA should be around 600 seconds", eta in 550.0..650.0)
+        // 8.35 miles at 60 mph
+        assertEquals(501.0, eta, 2.0)
     }
 
     @Test
