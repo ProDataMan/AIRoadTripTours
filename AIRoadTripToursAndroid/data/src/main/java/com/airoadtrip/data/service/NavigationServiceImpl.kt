@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import com.airoadtrip.data.BuildConfig
 import com.airoadtrip.core.models.Location
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.utils.Result
@@ -313,6 +314,6 @@ class NavigationServiceImpl @Inject constructor(
 
     companion object {
         private const val TAG = "NavigationService"
-        private const val GOOGLE_API_KEY = "AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM"
+        private val GOOGLE_API_KEY: String get() = BuildConfig.GOOGLE_PLACES_API_KEY
     }
 }

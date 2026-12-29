@@ -1,186 +1,93 @@
 # AI Road Trip Tours
 
-An AI-powered mapping, navigation, and guided tour iOS app for road trippers and sunday drivers.
+AI-powered guided audio tours for road trippers and Sunday drivers. The app learns what you are interested in, finds points of interest along your route and narrates each one as you approach it. It also keeps EV drivers within a safe range.
 
-## Phase 1: User Profile & Vehicle Management (Complete)
+> **Status: pre-release prototype (December 2026).** The iOS app is the reference implementation and runs in simulators and on devices from Xcode. The Android app has most screens in place but is not yet at full parity. There is no backend, so community and marketplace data is stored on the device. Nothing has been published to the App Store or Play Store.
+>
+> **Contributors and AI assistants:** start with [AGENTS.md](AGENTS.md). Current state and the next task are in [docs/handoff/HANDOFF.md](docs/handoff/HANDOFF.md).
 
-This phase establishes the foundation for personalized tours and EV safety features.
+## Features
 
-### Features Implemented
+| Area | What it does | iOS | Android |
+|---|---|:-:|:-:|
+| Onboarding & profile | Interests, preferences, vehicles, 90-day trial and premium flags | ✅ | ✅ (no separate edit-profile or preferences screens) |
+| POI discovery | Search, interest filtering, MapKit / Google Places, Wikipedia and Commons enrichment, Yelp images | ✅ | ✅ |
+| Tour planning | Interest-based selection, route-based tours, route optimisation, tour introduction | ✅ | ✅ |
+| AI narration | xAI Grok narration, summary and detail levels, user-contributed facts mixed in, narration caching | ✅ | ✅ (Grok or OpenAI) |
+| Audio tour | Proximity- and geofence-triggered narration, Google Cloud TTS or on-device voices, full-screen map that zooms to the POI being introduced, pause and resume | ✅ | ✅ |
+| Navigation | Real-time location, turn-by-turn handoff, traffic-aware ETA, route-adherence detection | ✅ | ✅ |
+| EV range | Range estimate with cold weather, cold soak, elevation and safety buffer; trip safety check; vehicle manager | ✅ | ⚠️ vehicle manager only, no range calculator |
+| Live data | Weather (OpenWeatherMap / Open-Meteo) and local news | ✅ | ✅ |
+| Offline | Downloadable tour packages, audio and image caches, connectivity monitoring | ✅ | ✅ |
+| Community | Shared tours, collaborative tours, fact contribution and voting, photos, ratings | ✅ local only | ✅ local or placeholder data |
+| Marketplace | Browse and buy creator tours, creator dashboard | ✅ local only | ⚠️ placeholder data |
+| Cost tracking | Per-call AI and API cost tracking, admin analytics, CSV export | ✅ | ✅ |
+| In-car | CarPlay / Android Auto | ✅ CarPlay | ⚠️ stubs |
+| History & stats | Tour history, statistics | ✅ | ✅ history |
 
-#### User Profile Management
+✅ implemented · ⚠️ partial. Implemented means the code exists. See HANDOFF.md for what has actually been verified recently.
 
-- User account model with interests and preferences.
-- 90-day trial period tracking with automatic expiration calculation.
-- Premium access management (trial or subscription-based).
-- Multiple interest categories for tour personalization:
-  - Nature, Food, History, Entertainment, Adventure, Culture, Shopping, Relaxation, Scenic, Wildlife.
+## Repository layout
 
-#### EV Vehicle Profile
-
-- Comprehensive vehicle specifications:
-  - Make, model, year.
-  - Battery capacity (kWh).
-  - Charging port compatibility (Tesla, CCS, CHAdeMO, J1772, NACS).
-  - EPA-rated range and consumption rate.
-- Multiple vehicle support per user.
-- Active vehicle selection for trip planning.
-
-#### Range Estimation & Safety
-
-- Protocol-oriented range estimation with pluggable implementations.
-- Simple range estimator with condition adjustments:
-  - Cold weather impact (temperature-based range reduction).
-  - Cold soak energy loss for extended parking in freezing temperatures.
-  - Elevation change impact on battery consumption.
-  - Configurable safety buffer (default 15%).
-- Trip safety validation to prevent stranding.
-
-### Architecture
-
-#### Modules
-
-- **AIRoadTripToursCore**: Domain models and protocols.
-  - `UserProfile`: User account and preferences.
-  - `Vehicle`: EV specifications and capabilities.
-  - `Interest`: Tour content personalization.
-  - `RangeEstimator`: Battery range calculation protocol.
-- **AIRoadTripToursServices**: Business logic and services (placeholder for Phase 2+).
-
-#### Design Principles
-
-- Protocol-oriented design for extensibility.
-- Value semantics (structs) for domain models.
-- Sendable conformance for Swift Concurrency.
-- Explicit error handling with typed errors.
-- Comprehensive test coverage (27 tests, 100% passing).
-
-### Dependencies
-
-- Swift 6.2+.
-- iOS 17+ / macOS 14+.
-- Swift Log (structured logging).
-- Swift OpenAPI Generator & Runtime (future API integration).
-- Swift Testing (test framework).
-
-### Running Tests
-
-```bash
-swift test --no-parallel
+```
+Package.swift                     Swift package (tools 6.2, iOS 17 / macOS 14)
+Sources/
+  AIRoadTripToursCore/            Domain models and logic (users, EVs, range, POIs, tours, narration, cost)
+  AIRoadTripToursServices/        Location, narration (xAI), TTS, POI sources, caching, offline, community
+  AIRoadTripToursApp/             SwiftUI app: 7 tabs, onboarding, CarPlay, admin analytics
+  AIRoadTripToursDemo/            CLI demo
+Tests/                            Swift Testing suites (~114 tests)
+AIRoadTripToursIOSApp*            Xcode app shell linking AIRoadTripToursApp (project.yml for XcodeGen)
+AIRoadTripToursAndroid/           Kotlin + Jetpack Compose app (app / core / data / domain modules)
+ProjectRequirements/              Product, feature, API, architecture, server and Android specs
+docs/handoff/                     Cross-model handoff: HANDOFF, CONTEXT, SKILLS
+Scripts/                          handoff-status.sh (context snapshot and secret scan), copy-env-file.sh
 ```
 
-### Building the Project
+## Getting started
 
-```bash
-swift build
+### API keys (never commit them, this repo is public)
+
+```sh
+cp .env.example .env                                                                  # iOS / Swift
+cp AIRoadTripToursAndroid/gradle.properties.example AIRoadTripToursAndroid/gradle.properties   # Android
 ```
 
-### Usage Examples
+Fill in `XAI_API_KEY`, `GOOGLE_PLACES_API_KEY` and `GOOGLE_CLOUD_API_KEY` (plus `OPENAI_API_KEY` for Android if you want it). Every key is optional: the app falls back to free sources and on-device voices. See [GETTING_API_KEYS.md](GETTING_API_KEYS.md). To run Xcode builds with keys, set them as environment variables in a **non-shared** scheme.
 
-#### Creating a User Profile
+### iOS (macOS with Xcode 26.x)
 
-```swift
-import AIRoadTripToursCore
-
-let user = User(
-    email: "driver@example.com",
-    displayName: "Road Tripper",
-    interests: [
-        UserInterest(name: "Hiking", category: .adventure),
-        UserInterest(name: "Local Food", category: .food),
-        UserInterest(name: "Scenic Views", category: .scenic)
-    ]
-)
-
-print(user.isTrialActive)        // true
-print(user.hasPremiumAccess)     // true
-print(user.trialExpiresAt)       // 90 days from creation
+```sh
+swift test --no-parallel                  # package tests
+open AIRoadTripToursIOSApp.xcodeproj      # pick an iPhone simulator, ⌘R
 ```
 
-#### Adding an EV Profile
+### Android (JDK 17, Android SDK 34)
 
-```swift
-let tesla = EVProfile(
-    make: "Tesla",
-    model: "Model 3",
-    year: 2024,
-    batteryCapacityKWh: 75.0,
-    chargingPorts: [.nacs, .ccs],
-    estimatedRangeMiles: 272.0,
-    consumptionRateKWhPerMile: 0.276
-)
-
-var user = existingUser
-user.vehicles.append(tesla)
-user.activeVehicleId = tesla.id
+```sh
+cd AIRoadTripToursAndroid
+./gradlew assembleDebug test
 ```
 
-#### Estimating Range & Trip Safety
+More detail: [QUICK_START.md](QUICK_START.md), [IOS_APP_SETUP.md](IOS_APP_SETUP.md), [CARPLAY_SETUP.md](CARPLAY_SETUP.md), [AIRoadTripToursAndroid/README.md](AIRoadTripToursAndroid/README.md) and [docs/handoff/SKILLS.md](docs/handoff/SKILLS.md).
 
-```swift
-let estimator = SimpleRangeEstimator(safetyBufferPercent: 0.15)
+## Working across AI models
 
-let winterConditions = DrivingConditions(
-    temperatureFahrenheit: 25.0,
-    includesColdSoak: true,
-    coldSoakHours: 8.0,
-    elevationChangeFeet: 2000.0
-)
+This repo is set up so that Claude, ChatGPT/Codex, Grok or a person can pick up the work from the repository alone:
 
-// Check remaining range
-let range = estimator.estimateRange(
-    for: tesla,
-    currentBatteryPercent: 0.80,
-    conditions: winterConditions
-)
-print("Estimated range: \(range) miles")
+- **[AGENTS.md](AGENTS.md):** universal entry point and the checkpoint rule (update the handoff before stopping or running out of context). `CLAUDE.md` and `GROK.md` point to it.
+- **[HANDOFF.md](docs/handoff/HANDOFF.md):** *Resume here*, decisions, evidence and a dated log with a checkpoint template.
+- **[CONTEXT.md](docs/handoff/CONTEXT.md):** architecture, services and a *context budget* that marks which of the ~70 docs are current and which are historical.
+- **[SKILLS.md](docs/handoff/SKILLS.md):** portable build, test, porting and handoff procedures.
+- **`bash Scripts/handoff-status.sh`:** one-command orientation (branch, commits, dirty files, *Resume here*) plus a secret scan. Use `--scan` as a pre-commit hook.
 
-// Validate trip safety
-let isSafe = estimator.isTripSafe(
-    vehicle: tesla,
-    currentBatteryPercent: 0.80,
-    distanceMiles: 120.0,
-    conditions: winterConditions
-)
-print("Trip is safe: \(isSafe)")
-```
+## Roadmap
 
-### Test Coverage
+1. Re-establish a verified baseline on Mac and Android (see HANDOFF.md).
+2. Close the Android gaps: range calculator, real marketplace data, Android Auto.
+3. Backend (Phase 5): accounts, sync, a shared community and marketplace, server-side AI proxying so API keys leave the client. See [PHASE_5_BACKEND.md](PHASE_5_BACKEND.md) and [ProjectRequirements/05_SERVER_ARCHITECTURE.md](ProjectRequirements/05_SERVER_ARCHITECTURE.md).
+4. Beta (TestFlight / Play internal testing), then store release. More ideas: [FUTURE_FEATURES.md](FUTURE_FEATURES.md).
 
-- **27 tests across 7 test suites**.
-- **Unit tests** (tagged `.small`).
-- Test categories:
-  - User profile creation and trial management.
-  - Premium access validation.
-  - Vehicle profile management.
-  - Range estimation under standard conditions.
-  - Cold weather range impact.
-  - Elevation change impact.
-  - Safety buffer calculations.
+## License
 
-### Next Steps: Phase 2
-
-Phase 2 focuses on Point of Interest (POI) discovery and management:
-
-- POI data model with location and metadata.
-- Interest-based POI filtering.
-- Integration with public APIs (Yelp, Google Places, Foursquare).
-- User-submitted POI suggestions.
-- Review and rating system.
-
-### Project Timeline
-
-- **Phase 1**: User Profile & Vehicle Management (Complete).
-- **Phase 2**: POI Discovery & Management (Planned).
-- **Phase 3**: Tour Planning & Basic Navigation (Planned).
-- **Phase 4**: Narration Engine (Planned).
-- **Phase 5**: User Contributions & Community (Planned).
-- **Phase 6**: Offline & Premium Features (Planned).
-
-### License
-
-Proprietary - All Rights Reserved.
-
-### Contact
-
-For questions or feedback, contact the development team.
+Proprietary. All rights reserved.

@@ -1,3 +1,5 @@
+> **Historical snapshot.** Kept for reference only, so it may not describe the current code. For current state see [HANDOFF.md](docs/handoff/HANDOFF.md), and for which docs are current see [CONTEXT.md](docs/handoff/CONTEXT.md).
+
 # Running the iOS App in Xcode Simulator
 
 The AIRoadTripTours package provides a complete iOS UI library (`AIRoadTripToursApp`) with all views and app

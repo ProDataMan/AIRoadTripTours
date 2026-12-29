@@ -68,7 +68,7 @@ The app will run without API keys but features will be limited.
 ### Already Configured
 ✅ **Google Places API**: Already set in `gradle.properties`
 ```
-GOOGLE_PLACES_API_KEY=AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM
+GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
 ```
 
 ### Need to Configure
