@@ -24,6 +24,7 @@ AI Road Trip Tours is a mobile app for road trippers and Sunday drivers. It plan
 | `AIRoadTripToursAndroid/` | Kotlin/Jetpack Compose app with Hilt, Room, Retrofit and Coil, in modules `app`, `core`, `data` and `domain`. About 193 Kotlin files and 8 unit-test files. It includes an Android Auto (`auto/`) skeleton. compileSdk/targetSdk 34, minSdk 29. |
 | `ProjectRequirements/01–06` | Requirements and architecture specs: overview, features, API integrations, architecture, server (planned) and Android. |
 | `Scripts/` | `handoff-status.sh` (context snapshot and secret scan) and `copy-env-file.sh` (meant as an Xcode build phase but **not wired into the project**). |
+| `Server/` | **Central API**: a small Vapor 4 service (Fluent; Postgres in Azure, SQLite locally and in tests). Shared users, tokens and XP ledger; `/roadtrip/v1` stories (shared cache, AI written on the server under a daily cap) and community details (review → moderator verify → narrated). Rules in `Sources/CentralCore`. Static console at `/`. See Server/README.md for cost and deployment. |
 | `docs/handoff/` | Cross-model handoff: HANDOFF.md (state and log), CONTEXT.md (this file) and SKILLS.md (procedures). |
 
 ## External services and keys
@@ -46,7 +47,7 @@ iOS reads keys from the process environment. `EnvironmentLoader` loads `.env` wh
 
 - **iOS:** feature-complete prototype through roughly Phase 4 plus the later work: route-based tours, interactive audio tour with a map that zooms to each POI as it is introduced, offline packages, social and marketplace features (local only), cost tracking with an admin analytics view, CarPlay, and a video launch screen. Ran on simulators and on an iPad (January 2026 commits). No App Store build exists.
 - **Android:** much of the UI was added in the June 2026 "save changes" commit (audio tour, marketplace, collaborative tours, photo capture, admin cost analytics, vehicle manager view model). The Range Calculator screen is still missing, the Android Auto screens are stubs and marketplace view models use placeholder data (`TODO: Replace with actual service call`). The parity docs disagree with each other and with the code (see below), so treat the code as the source of truth.
-- **Backend:** planned only ([PHASE_5_BACKEND.md](../../PHASE_5_BACKEND.md), [05_SERVER_ARCHITECTURE.md](../../ProjectRequirements/05_SERVER_ARCHITECTURE.md)). Nothing is implemented.
+- **Backend:** `Server/` Central API is built and tested in CI. **Not deployed yet**: it needs `Server/infra/setup-azure.sh` run once by the owner and the manual "Deploy Central API" workflow. It shares the vending platform's Azure Postgres server (separate `prototypes` database and `central_api` login) and Container Apps environment (scale to zero). PHASE_5_BACKEND.md and 05_SERVER_ARCHITECTURE.md describe a much larger architecture that was deliberately not followed, to keep costs down.
 
 ## Context budget: which docs to read
 
@@ -73,7 +74,8 @@ There are about 70 Markdown files. Read only what the task needs.
 ## Known discrepancies and debt
 
 - **Unverified parity:** the three parity documents contradict each other. Rebuild one parity table from the code before planning Android work.
-- **CI covers iOS only:** `.github/workflows/ios-ci.yml` runs on GitHub's macOS 26 runner. It runs the package tests on an iPhone simulator and builds the app. Check results with `gh api repos/ProDataMan/AIRoadTripTours/commits/<sha>/check-runs`; errors are surfaced as annotations. There is no Android CI yet.
+- **Server CI:** `.github/workflows/server-ci.yml` runs on Linux (swift:6.2): the 10 server tests plus a Docker image build and `/health` smoke test. Deployment is `.github/workflows/server-deploy.yml`, run manually.
+- **iOS CI:** `.github/workflows/ios-ci.yml` runs on GitHub's macOS 26 runner. It runs the package tests on an iPhone simulator and builds the app. Check results with `gh api repos/ProDataMan/AIRoadTripTours/commits/<sha>/check-runs`; errors are surfaced as annotations. There is no Android CI yet.
 - **Stories are cached on each device:** `FileStandardNarrationStore` saves them locally. A story is shared across users only once a backend stores the same records. Wikipedia-sourced stories are CC BY-SA, so attribution must be shown (the Drive list does this).
 - **Two incompatible fact designs:** `UserContributedFact` is keyed by a POI UUID that changes on every search. The new community-details design ([docs/features/COMMUNITY_DETAILS.md](../features/COMMUNITY_DETAILS.md)) keys facts by `POIKey`.
 - `Scripts/copy-env-file.sh` is not an Xcode build phase, so `.env` is not bundled into device builds. Set keys in a local (unshared) scheme, or wire up the script.

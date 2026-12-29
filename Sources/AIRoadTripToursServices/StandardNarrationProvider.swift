@@ -51,11 +51,29 @@ public actor StandardNarrationProvider {
     /// Call when a narration has actually been played to a listener.
     public func recordPlayback(of narration: StandardPOINarration) async {
         await store.recordUse(of: narration.id)
+        if CentralAPIClient.Settings.isConfigured, CentralAPIClient.Settings.hasToken {
+            await CentralAPIClient.shared.recordStoryPlay(id: narration.id)
+        }
     }
 
     // MARK: - Generation
 
     private func generateAndSave(_ poi: POI) async -> StandardPOINarration {
+        // Shared server first: a story written once for any user is reused by everyone.
+        if CentralAPIClient.Settings.isConfigured, CentralAPIClient.Settings.hasToken,
+           let story = try? await CentralAPIClient.shared.resolveStory(for: poi) {
+            let source: StandardPOINarration.Source
+            switch story.source {
+            case "ai": source = .ai
+            case "wikipedia", "client": source = .wikipedia
+            default: source = .basic
+            }
+            // Keep the server's id so plays can be counted on the server.
+            let shared = StandardPOINarration(id: story.id, poi: poi, text: story.text, source: source, model: story.model)
+            try? await store.save(shared)
+            return shared
+        }
+
         let reference = await wikipediaIntro(for: poi)
 
         var narration: StandardPOINarration

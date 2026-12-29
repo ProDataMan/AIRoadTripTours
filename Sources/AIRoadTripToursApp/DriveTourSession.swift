@@ -258,6 +258,10 @@ public final class DriveTourSession {
 
         narrationTask = Task { [weak self] in
             let standard = await provider.narration(for: stop.poi)
+            var community: [CentralAPIClient.NarrationDetail] = []
+            if CentralAPIClient.Settings.isConfigured, CentralAPIClient.Settings.hasToken {
+                community = (try? await CentralAPIClient.shared.narrationDetails(for: stop.poi)) ?? []
+            }
             guard let self, !Task.isCancelled else { return }
             self.narrationSources[stop.id] = standard.source
 
@@ -295,7 +299,12 @@ public final class DriveTourSession {
                 secondsUntilAbeam: seconds,
                 speedMetersPerSecond: speed
             )
-            let script = DriveByNarrationComposer.script(poiName: stop.poi.name, standardText: standard.text, context: context)
+            let script = DriveByNarrationComposer.script(
+                poiName: stop.poi.name,
+                standardText: standard.text,
+                communityDetails: community.map { .init(text: $0.text, contributorName: $0.contributorName) },
+                context: context
+            )
 
             let parts: [(label: String, text: String)] = [
                 ("Intro", script.intro),
@@ -321,6 +330,11 @@ public final class DriveTourSession {
                 if part.label == "Story" {
                     await provider.recordPlayback(of: standard)
                 }
+                if part.label == "Community", !isPreview {
+                    for detail in community.prefix(DriveByNarrationComposer.maximumCommunityDetails) {
+                        await CentralAPIClient.shared.recordDetailPlayed(id: detail.id)
+                    }
+                }
             }
 
             if !isPreview, !self.narratedStopIDs.contains(stop.id) {
@@ -329,6 +343,41 @@ public final class DriveTourSession {
             self.nowPlaying = nil
             self.isNarrating = false
         }
+    }
+
+    // MARK: - Server account and community details
+
+    /// Signed-in account on the Central API, if any.
+    public private(set) var account: CentralAPIClient.Account?
+
+    public var isServerConfigured: Bool { CentralAPIClient.Settings.isConfigured }
+
+    public func refreshAccount() async {
+        guard CentralAPIClient.Settings.isConfigured, CentralAPIClient.Settings.hasToken else {
+            account = nil
+            return
+        }
+        account = try? await CentralAPIClient.shared.me()
+    }
+
+    public func connectServer(url: String, displayName: String, registrationKey: String?) async throws {
+        CentralAPIClient.Settings.setBaseURL(url)
+        if !CentralAPIClient.Settings.hasToken {
+            account = try await CentralAPIClient.shared.register(displayName: displayName, registrationKey: registrationKey)
+        } else {
+            account = try await CentralAPIClient.shared.me()
+        }
+    }
+
+    public func signOutOfServer() {
+        CentralAPIClient.Settings.setToken(nil)
+        account = nil
+    }
+
+    /// Sends a community detail (or a story correction) for review. Earns XP on the server.
+    public func submitCommunityDetail(for stop: DriveByStop, text: String, isCorrection: Bool, sourceURL: String?) async throws {
+        _ = try await CentralAPIClient.shared.submitDetail(for: stop.poi, text: text, isCorrection: isCorrection, sourceURL: sourceURL)
+        await refreshAccount()
     }
 
     private func cancelNarration() {

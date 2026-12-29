@@ -12,6 +12,14 @@ public struct DriveTourView: View {
     @State private var startText = ""
     @State private var destinationText = ""
     @State private var cameraPosition: MapCameraPosition = .automatic
+    @State private var showServerSettings = false
+    @State private var composing: ComposeTarget?
+
+    private struct ComposeTarget: Identifiable {
+        let stop: DriveByStop
+        let isCorrection: Bool
+        var id: String { "\(stop.id)-\(isCorrection)" }
+    }
 
     private let simulationSpeeds: [Double] = [25, 35, 45, 55, 65]
 
@@ -32,6 +40,27 @@ public struct DriveTourView: View {
                 }
             }
             .navigationTitle("Drive A → B")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showServerSettings = true
+                    } label: {
+                        if let account = session.account {
+                            Label("\(account.xp) XP", systemImage: "person.crop.circle.badge.checkmark")
+                                .labelStyle(.titleAndIcon)
+                        } else {
+                            Label("Server", systemImage: "person.crop.circle")
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showServerSettings) {
+                ServerSettingsView(session: session, defaultName: firstName)
+            }
+            .sheet(item: $composing) { target in
+                CommunityDetailComposerView(session: session, stop: target.stop, isCorrection: target.isCorrection)
+            }
+            .task { await session.refreshAccount() }
         }
     }
 
@@ -164,11 +193,25 @@ public struct DriveTourView: View {
                         session.listenerName = firstName
                         session.preview(stop)
                     }
+                    .contextMenu {
+                        Button {
+                            session.listenerName = firstName
+                            session.preview(stop)
+                        } label: { Label("Hear narration", systemImage: "play.fill") }
+                        if session.account != nil {
+                            Button {
+                                composing = ComposeTarget(stop: stop, isCorrection: false)
+                            } label: { Label("Add a community detail", systemImage: "text.bubble") }
+                            Button {
+                                composing = ComposeTarget(stop: stop, isCorrection: true)
+                            } label: { Label("Suggest a correction", systemImage: "exclamationmark.bubble") }
+                        }
+                    }
             }
         } header: {
             Text("\(plan.stops.count) sights in order")
         } footer: {
-            Text("Tap a sight to hear its full narration (intro, story, outro). \(plan.hiddenCandidateCount) nearby places were skipped as not visible from the road or too close to another sight.")
+            Text("Tap a sight to hear its full narration (intro, story, community details, outro). Touch and hold to add a community detail or suggest a correction (needs the server). \(plan.hiddenCandidateCount) nearby places were skipped as not visible from the road or too close to another sight.")
         }
     }
 

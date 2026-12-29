@@ -94,3 +94,12 @@ SHA=$(git rev-parse HEAD)
 gh api repos/ProDataMan/AIRoadTripTours/commits/$SHA/check-runs --jq '.check_runs[] | [.id,.status,.conclusion] | @tsv'
 gh api repos/ProDataMan/AIRoadTripTours/check-runs/<id>/annotations --jq '.[].message'   # compiler errors and test totals
 ```
+
+## 12. Work on the Central API (Server/)
+
+- Local: `cd Server && swift run CentralAPI serve` (uses SQLite, console at http://127.0.0.1:8080). Run `swift test` for the tests.
+- Add a route: put it in a controller under `Sources/CentralAPI/Apps/<App>/`, register it in `configure.swift` → `routes`, add or extend a migration (never edit a migration that has already shipped: add a new one), and add an XCTVapor test in `Tests/CentralAPITests`.
+- Rules and thresholds live in `Sources/CentralCore/CommunityRules.swift` and are unit-tested there.
+- Keep `PlaceName.normalize` in sync with the iOS `POIKey.normalize`.
+- Deploy: run `Server/infra/setup-azure.sh` once, then Actions → "Deploy Central API". Logs: `az containerapp logs show -g vending-platform-rg -n central-api --follow`.
+- Cost guardrails: scale-to-zero, max 1 replica, `AI_DAILY_LIMIT`. Check usage with `GET /v1/admin/stats`. Do not raise `--min-replicas` without asking the owner.
