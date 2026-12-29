@@ -37,14 +37,6 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-
-    // Temporarily disable test compilation to allow main app to build
-    // Tests have outdated POI model references that need updating
-    sourceSets {
-        getByName("test") {
-            java.setSrcDirs(emptyList<String>())
-        }
-    }
 }
 
 dependencies {

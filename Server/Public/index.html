@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Central API · Community console</title>
+<style>
+  :root { color-scheme: light dark; --accent: #2563eb; --muted: #6b7280; --line: #d1d5db55; }
+  body { font: 15px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 860px; padding: 16px; }
+  h1 { font-size: 20px; margin: 4px 0 12px; } h2 { font-size: 16px; margin: 24px 0 8px; }
+  input, select, textarea, button { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); }
+  button { background: var(--accent); color: white; border: 0; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 8px 0; }
+  .muted { color: var(--muted); font-size: 13px; } .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  label { font-size: 13px; } .pill { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<h1>Central API · Community console</h1>
+<p class="muted">Review community details, verify them as a moderator, and check story and AI usage. Your token is stored only in this browser.</p>
+
+<div class="card">
+  <div class="row">
+    <input id="token" type="password" placeholder="Your API token" size="40">
+    <button onclick="saveToken()">Use token</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input id="newName" placeholder="Display name for a new account">
+    <input id="regKey" type="password" placeholder="Registration key (if required)">
+    <button class="secondary" onclick="register()">Create account</button>
+  </div>
+  <div id="me" class="muted" style="margin-top:8px"></div>
+</div>
+
+<h2>Submit a community detail</h2>
+<div class="card">
+  <div class="row">
+    <input id="dPlace" placeholder="Place name, e.g. Palace of Fine Arts" size="34">
+    <input id="dLat" placeholder="Latitude" size="10"><input id="dLon" placeholder="Longitude" size="10">
+    <select id="dKind"><option value="detail">Detail</option><option value="correction">Story correction</option></select>
+  </div>
+  <textarea id="dText" rows="3" style="width:100%;margin-top:8px" placeholder="20–400 characters, about 15–25 seconds spoken"></textarea>
+  <div class="row"><input id="dSource" placeholder="Source link (optional)" size="40"><button onclick="submitDetail()">Submit</button></div>
+</div>
+
+<h2>Review queue <button class="secondary" onclick="loadReviews()">Refresh</button></h2>
+<div id="reviews"></div>
+
+<h2>Moderation queue <button class="secondary" onclick="loadModeration()">Refresh</button></h2>
+<div id="moderation" class="muted">Moderators only.</div>
+
+<h2>Recent stories <button class="secondary" onclick="loadStories()">Refresh</button></h2>
+<div id="stories"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+$('token').value = localStorage.getItem('centralToken') || '';
+
+async function api(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const token = localStorage.getItem('centralToken');
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const response = await fetch(path, { ...options, headers });
+  const text = await response.text();
+  const body = text ? JSON.parse(text) : null;
+  if (!response.ok) throw new Error((body && body.reason) || response.statusText);
+  return body;
+}
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function saveToken() { localStorage.setItem('centralToken', $('token').value.trim()); refreshAll(); }
+
+async function register() {
+  try {
+    const headers = $('regKey').value ? { 'X-Registration-Key': $('regKey').value } : {};
+    const result = await api('/v1/users', { method: 'POST', headers, body: JSON.stringify({ displayName: $('newName').value }) });
+    localStorage.setItem('centralToken', result.token); $('token').value = result.token;
+    alert('Account created. Save this token somewhere safe; it is shown only once:\n\n' + result.token);
+    refreshAll();
+  } catch (e) { alert(e.message); }
+}
+
+async function loadMe() {
+  try {
+    const me = await api('/v1/me');
+    $('me').textContent = `Signed in as ${me.displayName} · ${me.role} · ${me.xp} XP (${me.level.replace('_', ' ')})`;
+  } catch { $('me').textContent = 'Not signed in.'; }
+}
+
+async function submitDetail() {
+  try {
+    await api('/roadtrip/v1/details', { method: 'POST', body: JSON.stringify({
+      placeName: $('dPlace').value, latitude: parseFloat($('dLat').value), longitude: parseFloat($('dLon').value),
+      text: $('dText').value, kind: $('dKind').value, sourceURL: $('dSource').value || null }) });
+    $('dText').value = ''; alert('Submitted. +2 XP'); loadMe();
+  } catch (e) { alert(e.message); }
+}
+
+function detailCard(d, actions) {
+  return `<div class="card"><div><b>${esc(d.placeName)}</b> <span class="pill">${esc(d.kind)}</span> <span class="pill">${esc(d.status)}</span></div>
+    <p>${esc(d.text)}</p>
+    <div class="muted">by ${esc(d.authorName)} · ${d.reviewCount} reviews · accuracy ${d.accuracy.toFixed(1)} · usefulness ${d.usefulness.toFixed(1)} · writing ${d.writing.toFixed(1)}${d.sourceURL ? ` · <a href="${esc(d.sourceURL)}" target="_blank" rel="noopener">source</a>` : ''}</div>
+    ${actions}</div>`;
+}
+
+const stars = (id, label) => `<label>${label} <select id="${id}">${[5,4,3,2,1].map(n => `<option>${n}</option>`).join('')}</select></label>`;
+
+async function loadReviews() {
+  try {
+    const list = await api('/roadtrip/v1/details/review-queue');
+    $('reviews').innerHTML = list.length ? list.map(d => detailCard(d, `<div class="row">
+      ${stars('a' + d.id, 'Accuracy')} ${stars('u' + d.id, 'Usefulness')} ${stars('w' + d.id, 'Writing')} ${stars('i' + d.id, 'Interest')}
+      <label><input type="checkbox" id="v${d.id}"> I've been here</label>
+      <label><input type="checkbox" id="o${d.id}"> Outdated</label>
+      <label><input type="checkbox" id="s${d.id}"> Unsafe/inappropriate</label>
+      <label><input type="checkbox" id="p${d.id}"> Duplicate</label>
+      <button onclick="sendReview('${d.id}')">Send review (+2 XP)</button></div>`)).join('') : '<p class="muted">Nothing to review right now.</p>';
+  } catch (e) { $('reviews').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function sendReview(id) {
+  const n = p => parseInt($(p + id).value, 10), c = p => $(p + id).checked;
+  try {
+    await api(`/roadtrip/v1/details/${id}/reviews`, { method: 'POST', body: JSON.stringify({
+      accuracy: n('a'), usefulness: n('u'), writing: n('w'), interest: n('i'),
+      visited: c('v'), outdated: c('o'), unsafe: c('s'), duplicate: c('p') }) });
+    loadReviews(); loadMe();
+  } catch (e) { alert(e.message); }
+}
+
+async function loadModeration() {
+  try {
+    const list = await api('/roadtrip/v1/details/moderation-queue');
+    $('moderation').innerHTML = list.length ? list.map(d => detailCard(d, `<div class="row">
+      <label><input type="checkbox" id="src${d.id}"> I checked a source</label>
+      <input id="note${d.id}" placeholder="Note (optional)">
+      <button onclick="verify('${d.id}', true)">Verify</button>
+      <button class="secondary" onclick="verify('${d.id}', false)">Reject</button></div>`)).join('') : '<p class="muted">Queue is empty.</p>';
+  } catch (e) { $('moderation').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+async function verify(id, approved) {
+  try {
+    await api(`/roadtrip/v1/details/${id}/verify`, { method: 'POST', body: JSON.stringify({
+      approved, sourceChecked: $('src' + id).checked, note: $('note' + id).value || null }) });
+    loadModeration(); loadMe();
+  } catch (e) { alert(e.message); }
+}
+
+async function loadStories() {
+  try {
+    const list = await api('/roadtrip/v1/stories/recent');
+    $('stories').innerHTML = list.length ? list.map(s => `<div class="card"><b>${esc(s.name)}</b> <span class="pill">${esc(s.source)}</span> <span class="pill">v${s.version}</span> <span class="muted">${s.playCount} plays</span><p>${esc(s.text)}</p></div>`).join('') : '<p class="muted">No stories yet.</p>';
+  } catch (e) { $('stories').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
+
+function refreshAll() { loadMe(); loadReviews(); loadModeration(); loadStories(); }
+refreshAll();
+</script>
+</body>
+</html>

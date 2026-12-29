@@ -1,0 +1,56 @@
+name: Android build and tests
+
+on:
+  push:
+    branches: [master]
+    paths: ["AIRoadTripToursAndroid/**", ".github/workflows/android-ci.yml"]
+  pull_request:
+    paths: ["AIRoadTripToursAndroid/**", ".github/workflows/android-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gradle:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: app-build, tasks: ":app:assembleDebug" }
+          - { name: core-tests, tasks: ":core:testDebugUnitTest" }
+          - { name: data-tests, tasks: ":data:testDebugUnitTest" }
+          - { name: domain-tests, tasks: ":domain:testDebugUnitTest" }
+    defaults:
+      run:
+        shell: bash
+        working-directory: AIRoadTripToursAndroid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Use placeholder settings (no real API keys in CI)
+        run: cp gradle.properties.example gradle.properties
+      - name: Gradle ${{ matrix.tasks }}
+        run: ./gradlew ${{ matrix.tasks }} --continue --stacktrace
+      - name: Test totals
+        if: ${{ !cancelled() && matrix.name != 'app-build' }}
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t = f = s = 0
+          for p in glob.glob('*/build/test-results/**/*.xml', recursive=True):
+              r = ET.parse(p).getroot()
+              t += int(r.get('tests')); f += int(r.get('failures')) + int(r.get('errors')); s += int(r.get('skipped'))
+          print(f"::notice::{t} tests, {f} failed, {s} skipped")
+          PY

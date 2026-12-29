@@ -44,7 +44,7 @@ Android app for AI Road Trip Tours, built with Kotlin and Jetpack Compose. It fi
 ## Setup
 
 1. Copy `gradle.properties.example` to `gradle.properties` and fill in at least `GOOGLE_PLACES_API_KEY` and `XAI_API_KEY`. `OPENAI_API_KEY` is needed only if you switch providers in `ServiceProviderConfig`.
-2. Open the project in Android Studio (JDK 17, SDK 34, min SDK 26).
+2. Open the project in Android Studio (JDK 17, SDK 34, min SDK 29).
 3. Run with `./gradlew installDebug`.
 
 > **Security:** a Google API key was committed to this repository (Kotlin sources, several docs, and the iOS `.xcscheme`). It has been removed from the Android code and docs but remains in git history. **Rotate it** in Google Cloud Console and restrict the new key to the Android app's package and SHA-1.

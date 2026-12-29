@@ -53,8 +53,8 @@
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "GOOGLE_PLACES_API_KEY"
-            value = "AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM"
-            isEnabled = "YES">
+            value = "SET_LOCALLY_DO_NOT_COMMIT"
+            isEnabled = "NO">
          </EnvironmentVariable>
       </EnvironmentVariables>
    </LaunchAction>

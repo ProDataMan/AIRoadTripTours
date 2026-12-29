@@ -1,3 +1,5 @@
+> **Historical snapshot.** Kept for reference only, so it may not describe the current code. For current state see [HANDOFF.md](../docs/handoff/HANDOFF.md), and for which docs are current see [CONTEXT.md](../docs/handoff/CONTEXT.md).
+
 # Sprint 3: Audio & Media Layer - COMPLETED
 
 **Sprint Duration**: Sprint 3 of MVP Development
