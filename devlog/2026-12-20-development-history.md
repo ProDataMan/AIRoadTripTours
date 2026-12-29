@@ -1,6 +1,6 @@
 # Current state and project history
 
-This is the shared, model-neutral record of where the work stands. Every contributor (Claude, ChatGPT, Grok or a person) updates it at the end of each cycle, as described in [AGENTS.md](../../AGENTS.md).
+This is the shared, model-neutral record of where the work stands. Every contributor (Claude, ChatGPT, Grok or a person) updates it at the end of each cycle, as described in [AGENTS.md](../AGENTS.md).
 
 ## Resume here · 2026-12-20 (night)
 

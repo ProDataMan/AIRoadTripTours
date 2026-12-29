@@ -3,6 +3,7 @@ name: iOS build and tests
 on:
   push:
     branches: [master, "feature/**", "docs/**"]
+    paths-ignore: ["STATE.md", "devlog/**"]
   pull_request:
   workflow_dispatch:
 
