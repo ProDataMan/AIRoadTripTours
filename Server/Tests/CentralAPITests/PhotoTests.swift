@@ -6,15 +6,22 @@ import XCTVapor
 
 /// Smallest structure the sanitizer accepts: a frame header, one scan and an end marker.
 private func jpeg(extra: [UInt8] = [], scan: [UInt8] = [1, 2, 3], side: UInt8 = 8, trailer: [UInt8] = []) -> [UInt8] {
-    [0xFF, 0xD8] + extra
-        + [0xFF, 0xC0, 0, 11, 8, 0, side, 0, side, 1, 1, 0x11, 0]
-        + [0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0] + scan
-        + [0xFF, 0xD9] + trailer
+    var bytes: [UInt8] = [0xFF, 0xD8]
+    bytes += extra
+    bytes += [0xFF, 0xC0, 0, 11, 8, 0, side, 0, side, 1, 1, 0x11, 0] as [UInt8]
+    bytes += [0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0] as [UInt8]
+    bytes += scan
+    bytes += [0xFF, 0xD9] as [UInt8]
+    bytes += trailer
+    return bytes
 }
 
 private func segment(_ marker: UInt8, _ text: String) -> [UInt8] {
     let payload = Array(text.utf8)
-    return [0xFF, marker, UInt8((payload.count + 2) >> 8), UInt8((payload.count + 2) & 0xFF)] + payload
+    let length = payload.count + 2
+    var bytes: [UInt8] = [0xFF, marker, UInt8(length >> 8), UInt8(length & 0xFF)]
+    bytes += payload
+    return bytes
 }
 
 private func contains(_ bytes: [UInt8], _ text: String) -> Bool {
@@ -23,11 +30,14 @@ private func contains(_ bytes: [UInt8], _ text: String) -> Bool {
 
 final class JPEGSanitizerTests: XCTestCase {
     func testRemovesMetadataAndKeepsColorSegments() throws {
-        let dirty = jpeg(
-            extra: segment(0xE0, "JFIF\0x") + segment(0xE1, "Exif\0\0GPS-SECRET") + segment(0xE2, "MPF\0SECRET")
-                + segment(0xE2, "ICC_PROFILE\0color") + segment(0xED, "IPTC-SECRET") + segment(0xEE, "Adobe") + segment(0xFE, "SECRET"),
-            scan: [1, 0xFF, 0x00, 2, 0xFF, 0xD0, 3], trailer: Array("SECRET second image".utf8)
-        )
+        var extra = segment(0xE0, "JFIF\0x")
+        extra += segment(0xE1, "Exif\0\0GPS-SECRET")
+        extra += segment(0xE2, "MPF\0SECRET")
+        extra += segment(0xE2, "ICC_PROFILE\0color")
+        extra += segment(0xED, "IPTC-SECRET")
+        extra += segment(0xEE, "Adobe")
+        extra += segment(0xFE, "SECRET")
+        let dirty = jpeg(extra: extra, scan: [1, 0xFF, 0x00, 2, 0xFF, 0xD0, 3], trailer: Array("SECRET second image".utf8))
         let clean = try XCTUnwrap(JPEGSanitizer.sanitize(dirty))
         XCTAssertFalse(contains(clean.bytes, "SECRET"))
         for kept in ["JFIF", "ICC_PROFILE", "Adobe"] { XCTAssertTrue(contains(clean.bytes, kept), kept) }
@@ -36,8 +46,9 @@ final class JPEGSanitizerTests: XCTestCase {
     }
 
     func testRemovesMetadataBetweenScans() throws {
-        let body = jpeg()
-        let progressive = Array(body.dropLast(2)) + segment(0xE1, "SECRET") + [0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, 9, 0xFF, 0xD9]
+        var progressive: [UInt8] = jpeg().dropLast(2)
+        progressive += segment(0xE1, "SECRET")
+        progressive += [0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, 9, 0xFF, 0xD9] as [UInt8]
         XCTAssertFalse(contains(try XCTUnwrap(JPEGSanitizer.sanitize(progressive)).bytes, "SECRET"))
     }
 
