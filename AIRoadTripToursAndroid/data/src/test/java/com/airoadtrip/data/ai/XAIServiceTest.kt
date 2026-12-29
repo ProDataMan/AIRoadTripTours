@@ -97,8 +97,8 @@ class XAIServiceTest {
         val result = service.generatePOITeaser(poi, maxLength = 200)
 
         // Assert
-        assertTrue("Result should be error", result.isFailure)
-        result.onFailure { error ->
+        assertTrue("Result should be error", result.isError)
+        result.onError { error ->
             println("❌ Network error: ${error.message}")
             assertTrue("Error should mention network", error.message?.contains("Network error") == true)
             assertTrue("Error should mention xAI API", error.message?.contains("xAI API") == true)
@@ -122,8 +122,8 @@ class XAIServiceTest {
         val result = service.generatePOITeaser(poi, maxLength = 200)
 
         // Assert
-        assertTrue("Result should be error", result.isFailure)
-        result.onFailure { error ->
+        assertTrue("Result should be error", result.isError)
+        result.onError { error ->
             println("❌ Timeout error: ${error.message}")
             assertTrue("Error should mention timeout", error.message?.contains("timed out") == true)
         }
@@ -149,8 +149,8 @@ class XAIServiceTest {
         val result = service.generatePOITeaser(poi, maxLength = 200)
 
         // Assert
-        assertTrue("Result should be error", result.isFailure)
-        result.onFailure { error ->
+        assertTrue("Result should be error", result.isError)
+        result.onError { error ->
             println("❌ HTTP error: ${error.message}")
             assertTrue("Error should mention xAI API error", error.message?.contains("xAI API error") == true)
             assertTrue("Error should include status code", error.message?.contains("401") == true)

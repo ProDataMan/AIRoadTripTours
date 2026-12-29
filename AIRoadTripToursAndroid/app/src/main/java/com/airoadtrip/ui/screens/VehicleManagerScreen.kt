@@ -194,7 +194,7 @@ private fun VehicleCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun VehicleDialog(
     vehicle: Vehicle?,

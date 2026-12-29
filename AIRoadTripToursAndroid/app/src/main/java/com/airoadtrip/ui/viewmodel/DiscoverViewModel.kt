@@ -91,8 +91,8 @@ class DiscoverViewModel @Inject constructor(
             // DO NOT call fetchNearbyPOIs - user must press search button
 
             // Pre-warm cache for home location if set and different from current location
-            if (homeLocation != null && preferredCategories.isNotEmpty()) {
-                val savedHomeLocation = homeLocation // Create immutable reference for closure
+            val savedHomeLocation = homeLocation // Immutable copy: smart casts don't apply to captured vars
+            if (savedHomeLocation != null && preferredCategories.isNotEmpty()) {
                 val distanceToHome = location.distanceTo(savedHomeLocation)
                 if (distanceToHome > 5.0) { // More than 5 miles away from home
                     prewarmCacheForLocation(savedHomeLocation, preferredCategories)
