@@ -133,7 +133,18 @@ Questions the ledger can answer:
 
 New and updated tests: `NarrationPlannerTest`, `CachedNarrationServiceTest` and `AudioPlaybackManagerTest` (domain); `ApiPriceBookTest`, `XAIServiceTest` and `POIRepositoryTest` (data).
 
-**Known issue:** three older domain tests don't compile and block the domain test task: `TTSServiceTest`, `GenerateNarrationUseCaseTest` and `GetPOIsNearbyUseCaseTest`. They reference classes that no longer exist, or the data module. They need rewriting or removing before `./gradlew :domain:test` can run.
+### Screen tests
+
+`MainScreensTest` opens the main screens on an emulator: onboarding, Discover, Profile and the screens it links to, My Vehicles, Settings and Route Tour. Start an emulator, then:
+
+```bash
+bash run-screen-tests.sh
+```
+
+- No API keys are needed. The script turns the emulator's network off, so no test can call a paid API, and turns it back on afterwards.
+- The tests clear the app's data, so the script only runs on an emulator, never on a phone.
+- CI runs them on every change (`screen-tests` in `.github/workflows/android-ci.yml`).
+- They don't cover real search results, maps, narration, audio or a moving GPS position.
 
 ## Documentation
 
