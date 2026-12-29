@@ -6,7 +6,7 @@ Replaced at every checkpoint (on `chore/handoff-standard` until the PR stack mer
 
 ## Where things stand
 
-- **master** is still at 1bf1c88 (June 2026 code). All December work is in a stack of open PRs, each based on the one before: #1 `docs/handoff-context-management` → #2 `feature/drive-by-tour` → #3 `feature/central-api` → `chore/handoff-standard` (this layout; no PR yet).
+- **master** is still at 1bf1c88 (June 2026 code). All December work is in a stack of open PRs, each based on the one before: #1 `docs/handoff-context-management` → #2 `feature/drive-by-tour` → #3 `feature/central-api` → #4 `chore/handoff-standard` (this layout, draft).
 - **#2** adds the Drive A→B tab: sights visible from the road, saved stories, live intro and outro.
 - **#3** adds `Server/`, the Vapor Central API (accounts, XP, shared stories, community details), and connects the iOS Drive tab to it. Not deployed.
 - **Unpushed Android work** sits uncommitted on master on the owner's laptop: 61 changed or deleted files and 14 new paths (API usage tracking, vehicle manager, offline downloads, narration planner). It has not been reviewed or tested in this session. It touches 7 files that PR #1 also changes, including `POIRepository.kt`, `NavigationServiceImpl.kt` and the Android README, so expect to reconcile those.
