@@ -34,4 +34,5 @@ Then, for the next session: the "that's wrong" button during narration (`NowPlay
 
 | Task | Branch | Who | Claimed (UTC) | Expires (UTC) |
 |---|---|---|---|---|
+| "That's wrong" button during narration | feature/flag-narration | Claude Code (Opus 5.6, laptop) | 2026-12-29 09:12 | 2026-12-29 13:12 |
 | Use the shared PostgreSQL server | infra/shared-postgres | Claude Code (Opus 5.6) | 2026-12-29 08:35 | 2026-12-29 12:35 |
