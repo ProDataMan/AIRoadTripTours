@@ -36,5 +36,5 @@ Then, for the next session: the moderator application flow (start at `Server/Sou
 
 | Task | Branch | Who | Claimed (UTC) | Expires (UTC) |
 |---|---|---|---|---|
-| | | | | |
+| Moderator application flow | feature/moderator-applications | Claude Code (Opus 5.6, laptop) | 2026-12-29 08:55 | 2026-12-29 12:55 |
 | Use the shared PostgreSQL server | infra/shared-postgres | Claude Code (Opus 5.6) | 2026-12-29 08:35 | 2026-12-29 12:35 |
