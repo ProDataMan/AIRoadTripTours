@@ -10,9 +10,6 @@ on:
       container_env:
         description: Existing Container Apps environment to reuse
         default: swift-vending-env-production
-      db_host:
-        description: Shared Azure Database for PostgreSQL flexible server host
-        default: swift-vending-db-production.postgres.database.azure.com
 
 env:
   APP_NAME: central-api
@@ -52,7 +49,7 @@ jobs:
         env:
           RG: ${{ inputs.resource_group }}
           CAE: ${{ inputs.container_env }}
-          DB_HOST: ${{ inputs.db_host }}
+          DB_HOST: ${{ vars.SHARED_DB_HOST }}
           DB_PASSWORD: ${{ secrets.CENTRAL_DB_PASSWORD }}
           ADMIN_KEY: ${{ secrets.CENTRAL_ADMIN_API_KEY }}
           REG_KEY: ${{ secrets.CENTRAL_REGISTRATION_KEY }}
@@ -60,8 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           IMAGE_TAG="${IMAGE}:${GITHUB_SHA::7}"
-          for required in DB_PASSWORD ADMIN_KEY REG_KEY; do
-            [ -n "${!required}" ] || { echo "::error::Secret for $required is missing. Run Server/infra/setup-azure.sh first."; exit 1; }
+          for required in DB_HOST DB_PASSWORD ADMIN_KEY REG_KEY; do
+            [ -n "${!required}" ] || { echo "::error::$required is missing. See the Azure steps in Server/README.md."; exit 1; }
           done
 
           SECRETS=(db-password="$DB_PASSWORD" admin-key="$ADMIN_KEY" registration-key="$REG_KEY")

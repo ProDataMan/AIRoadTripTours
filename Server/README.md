@@ -8,14 +8,14 @@ The service stays deliberately small: one container, one database, bearer tokens
 
 | Piece | Where | Extra monthly cost |
 |---|---|---|
-| Database | A new `prototypes` database with its own `central_api` login on the **existing** vending-platform PostgreSQL flexible server (Burstable B1ms) | $0: the server is already paid for (about $15–16/month, covered by vending) |
+| Database | The `prototypes` database, with its own `central_api` login, on the PostgreSQL server that all ProDataMan projects share | $0 on top of the shared server (about $18/month) |
 | API container | Azure Container Apps in the **existing** environment, scale-to-zero, 0.25 vCPU / 0.5 GiB, max 1 replica | About $0: with light use it stays inside the monthly free grant (180k vCPU-seconds, 360k GiB-seconds, 2M requests) |
 | Container image | GitHub Container Registry (`ghcr.io/prodataman/central-api`) | $0 for a public package |
 | AI stories (optional) | xAI from the server, capped by `AI_DAILY_LIMIT` (default 100 calls/day) | Pay per use. Each place is written once and then shared, so this only grows with new places |
 
 The trade-off of scale-to-zero is that the first request after the service has been idle takes a few seconds to start the container (the app waits up to 45 seconds). If that becomes annoying, `--min-replicas 1` costs roughly $10–15/month at this size.
 
-Isolation from vending production: a separate database and a separate login that can only connect to `prototypes`; max 10 connections and a pool of 1 per event loop, so it can't starve the vending API of connections. Nothing in the vending repo or its workflow changes.
+The login can only connect to `prototypes`, with at most 10 connections and a pool of 1 per event loop, so it can't starve the other projects.
 
 ## Run locally (no Postgres needed)
 
@@ -30,13 +30,12 @@ To try it with the iOS app in the simulator, open the Drive tab, tap **Server** 
 
 ## Deploy to Azure (one time, then one click)
 
-1. On your Mac, with `az login` and `gh auth login` done, run `bash Server/infra/setup-azure.sh`. It:
-   - lists your Postgres servers and Container Apps environments;
-   - creates the `prototypes` database and the `central_api` login;
-   - stores `CENTRAL_DB_PASSWORD`, `CENTRAL_ADMIN_API_KEY` and `CENTRAL_REGISTRATION_KEY` as GitHub secrets;
+1. The database, the `CENTRAL_DB_PASSWORD` secret and the `SHARED_DB_HOST` variable are managed by `infra/shared-postgres.sh` in the vending repository. With `az login` and `gh auth login` done, run `bash Server/infra/setup-azure.sh`. It:
+   - lists your Container Apps environments;
+   - stores `CENTRAL_ADMIN_API_KEY` and `CENTRAL_REGISTRATION_KEY` as GitHub secrets;
    - prints the admin and registration keys. Save them in your password manager.
 2. Make sure `AZURE_CREDENTIALS` is set on this repo (the same service principal JSON as the vending repo). Optionally set `XAI_API_KEY`.
-3. In GitHub, go to **Actions → Deploy Central API → Run workflow**. The defaults are `vending-platform-rg`, `swift-vending-env-production` and `swift-vending-db-production…`. Change them if `setup-azure.sh` listed different names. The run prints the URL and checks `/health`.
+3. In GitHub, go to **Actions → Deploy Central API → Run workflow**. The defaults are `vending-platform-rg` and `swift-vending-env-production`. On 2026-12-29 neither existed in the Azure subscription, so create a Container Apps environment first or enter the names of an existing one. The run prints the URL and checks `/health`.
 4. After the first run, check that the `central-api` package on GitHub (Packages) is **public**, so Azure can pull it without credentials.
 5. In the app, open Drive → Server, then enter the URL, your name and the registration key.
 
