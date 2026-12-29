@@ -1,288 +1,142 @@
 # AI Road Trip Tours - Android
 
-Android implementation of AI Road Trip Tours using Kotlin and Jetpack Compose.
+Android app for AI Road Trip Tours, built with Kotlin and Jetpack Compose. It finds points of interest (POIs) near you or along a route, builds tours, and narrates each stop automatically as you drive toward it.
 
-## Project Structure
+> Status as of 2026-10-31. This README replaces the status sections of `ROADMAP.md`, `ANDROID_FEATURE_PARITY.md` and the sprint docs, which describe earlier states of the code.
 
-This is a multi-module Android application using Clean Architecture principles:
+## Status
 
-```
-AIRoadTripToursAndroid/
-├── app/                    # Main application module (UI, Navigation, DI)
-├── core/                   # Shared models, utilities, extensions
-├── data/                   # Data layer (repositories, API clients, local storage)
-└── domain/                 # Business logic layer (use cases, services)
-```
+### Working end to end
 
-## Technology Stack
+| Area | What it does |
+|---|---|
+| Onboarding | First-run flow; completion stored in DataStore |
+| Discover | GPS or typed location (free on-device geocoder), category filters, search, sort. POIs from Google Places and Wikipedia |
+| POI detail | Info and image. The description is filled in on first view from the POI's cached narration |
+| Tours | Create, save, reorder (nearest neighbour), route to a destination with POIs along the way |
+| Tour introduction | Spoken welcome plus a teaser for every stop, with map zoom |
+| **Driving narration** | Proximity-triggered narration: a **teaser** about 5 minutes out, the **full narration** about 2 minutes out (with "Tell me more" and "No thanks"), and an **arrival prompt** on site. Driven by GPS every 5 s from a foreground service, with geofences as a backup |
+| Audio Tour ("Listen Now") | Plays every stop's narration in order without driving. Opened from Tour Details |
+| My Tours | **Saved** tours, plus **History**: every tour actually driven, marked completed or stopped early, with stops narrated, distance, duration and the API cost of that run |
+| My Vehicles | Add, edit and delete EVs, and choose the active vehicle |
+| Offline Downloads | Caches narration text and images for a saved tour so it runs without signal |
+| Settings, Interests, AI diagnostics | Working |
+| Admin cost analytics | Spend by group, service, operation, POI, tour run and day, plus cache savings and a CSV export (admin profiles only) |
 
-- **Language**: Kotlin 1.9.20
-- **UI**: Jetpack Compose with Material Design 3
-- **Architecture**: MVVM + Clean Architecture
-- **Dependency Injection**: Hilt
-- **Concurrency**: Kotlin Coroutines + Flow
-- **Networking**: Retrofit + OkHttp + Moshi
-- **Local Storage**: Room Database + DataStore
-- **Image Loading**: Coil
-- **Location**: Google Play Services Location
-- **Maps**: Google Maps Compose
-- **Testing**: JUnit, Mockk, Turbine
+### Partially implemented
 
-## Requirements
+- **Android Auto**: the main menu works. The tour and discover screens show "Coming Soon".
+- **Route adherence**: an "off route" warning shows during a tour. Re-routing is manual, because each Directions call costs money.
+- **Offline maps**: map tiles are not downloaded. The offline package covers narration and images only.
+- **Settings**: narrator style, speech rate and proximity radius are saved, but narration doesn't use them yet.
 
-- Android Studio Hedgehog (2023.1.1) or later
-- Android SDK 34
-- Minimum SDK 26 (Android 8.0)
-- JDK 17
+### Not implemented
+
+- Marketplace, community facts and voting, collaborative tours, invitations, photo capture and the creator dashboard. These screens exist but aren't in navigation, and they need a backend.
+- Range calculator, tour statistics, rate and share tour, weather view, voice commands.
+- Backend or cloud sync. Every cache is per device, so two users touring the same POI each pay for it once.
+
+### Known limitations
+
+- The active tour is held in memory. If Android kills the app mid-drive, the restarted service has no tour and you need to start it again.
+- Narration isn't personalized by user interests. That is deliberate: one narration per POI is shared by every user and tour (see Cost control).
 
 ## Setup
 
-### 1. Clone and Open Project
+1. Copy `gradle.properties.example` to `gradle.properties` and fill in at least `GOOGLE_PLACES_API_KEY` and `XAI_API_KEY`. `OPENAI_API_KEY` is needed only if you switch providers in `ServiceProviderConfig`.
+2. Open the project in Android Studio (JDK 17, SDK 34, min SDK 26).
+3. Run with `./gradlew installDebug`.
 
-```bash
-cd AIRoadTripToursAndroid
-```
-
-Open the project in Android Studio.
-
-### 2. Configure API Keys
-
-Edit `gradle.properties` and add your API keys:
-
-```properties
-GOOGLE_PLACES_API_KEY=your_google_api_key_here
-YELP_API_KEY=your_yelp_api_key_here
-OPENWEATHERMAP_API_KEY=your_openweathermap_api_key_here
-NEWS_API_KEY=your_news_api_key_here
-```
-
-See `../ProjectRequirements/GETTING_API_KEYS.md` for detailed instructions on obtaining API keys.
-
-### 3. Build Project
-
-```bash
-./gradlew build
-```
-
-Or use Android Studio's Build menu.
-
-### 4. Run App
-
-- Connect an Android device or start an emulator
-- Click Run (Shift+F10) or use:
-
-```bash
-./gradlew installDebug
-```
-
-## Module Details
-
-### app
-
-Main application module containing:
-- Jetpack Compose UI screens
-- Navigation graph
-- Hilt dependency injection setup
-- Application class
-- Theme and styling
-
-### core
-
-Shared models and utilities:
-- `POI`, `POIImage`, `Tour`, `UserProfile` models
-- `Narration`, `WeatherData` models
-- `Result` wrapper for error handling
-- Extension functions
-- Constants
-
-### data
-
-Data layer implementation:
-- Repositories (POI, Image, Tour, User)
-- API services (Yelp, Wikipedia, Weather, News, Google Places)
-- Room database DAOs and entities
-- DataStore for preferences
-- Image disk cache
-- Network interceptors
-
-### domain
-
-Business logic layer:
-- Use cases (SearchPOIs, GetPOIImages, GenerateNarration)
-- Services (AudioTourManager, ProximityMonitor, LocationService)
-- Business rules and validation
+> **Security:** a Google API key was committed to this repository (Kotlin sources, several docs, and the iOS `.xcscheme`). It has been removed from the Android code and docs but remains in git history. **Rotate it** in Google Cloud Console and restrict the new key to the Android app's package and SHA-1.
 
 ## Architecture
 
-### MVVM + Clean Architecture
-
 ```
-UI (Composables)
-    ↓
-ViewModels (StateFlow)
-    ↓
-Use Cases (Business Logic)
-    ↓
-Repositories (Data Abstraction)
-    ↓
-Data Sources (Network, Database, Cache)
+app/     Compose UI, ViewModels, navigation, foreground services, Android Auto
+domain/  Use cases, AudioTourManager (narration engine), CachedNarrationService, interfaces
+data/    Room, Retrofit APIs, AI and TTS providers, repositories, usage ledger
+core/    Shared models (POI, Tour, POINarration, ApiUsageEvent, pricing)
 ```
 
-### Data Flow
+How a drive works:
 
-```
-User Action → ViewModel → UseCase → Repository → Cache/Network → Database
-                    ↑                                            ↓
-                    └────────── StateFlow Update ←──────────────┘
-```
+1. **TourAudioService** (foreground) reads GPS every 5 s and forwards it, along with geofence events, to **AudioTourManagerImpl**.
+2. **NarrationPlanner** (pure logic, unit tested) decides per POI: teaser, detail, arrival or passed.
+3. **CachedNarrationService** supplies the text. Narrations for the whole tour are prefetched when the tour starts.
+4. **AndroidTTSService** speaks it. It is the single, free, on-device engine used by the whole app.
+5. The run is recorded in `tour_runs` when the tour completes or is stopped. All spend during the run is tagged with its ID.
 
-### Caching Strategy
+## Cost control
 
-Multi-tier caching matching iOS implementation:
+### Where the money goes
 
-1. **Memory** (LruCache) - Session cache
-2. **Room Database** - Persistent cache
-3. **Disk Files** - Image cache (30-day TTL)
-4. **Network** (APIs) - Last resort
+| Service | Price (list) | When it's paid |
+|---|---|---|
+| Google Places Nearby Search | $0.032 per request | One per category per new ~1 km area, then cached for 30 days |
+| Google Place Photo | $0.007 per photo | First load of each photo URL, then served from the 250 MB disk cache |
+| Google Directions | $0.005 ($0.010 with waypoints) | Once per tour leg, cached for 10 minutes |
+| xAI `grok-4` | $3 / $15 per 1M tokens in/out | **One call per POI, ever** (narration), plus one per new tour introduction |
+| Geocoding, TTS, Maps SDK | $0 | On-device geocoder and TTS; native map loads are free |
 
-## API Integration
+Prices live in `core/.../AIModelPricing.kt` and `APIServicePricing.kt`. They were last checked in 2025-07; re-check them against the provider pricing pages when a bill doesn't match.
 
-### Multi-Source Fallback Chain
+### Caching and reuse
 
-For cost optimization, APIs are called in this order:
+| Layer | Key | Lifetime | Saves |
+|---|---|---|---|
+| POI narration (`poi_narrations`) | POI ID | Until an inaccuracy report or new verified facts (at most daily) | All AI narration after the first. Reused by intro, drive, Listen Now, offline and POI detail |
+| AI prompt cache (`api_response_cache`) | Hash of model + prompt + max tokens | 30 days | Repeated tour introductions and any identical prompt |
+| Places search cache (`api_response_cache` + `pois`) | ~1 km cell, radius, category | 30 days (Google's caching limit) | Re-searching an area or adding one category |
+| Directions | Rounded start and end, mode | 10 minutes | Re-entering the tour screen or retrying |
+| Images (Coil disk cache) | URL | Until evicted (250 MB) | Repeat Place Photo loads |
+| In-flight dedup | POI ID | During generation | The intro and prefetch never generate the same POI twice |
 
-1. **Cache** (memory/disk) - FREE, instant
-2. **Wikipedia** - FREE, unlimited
-3. **Yelp** - FREE, 5,000/day
-4. **OpenWeatherMap** - FREE, 1,000/day
-5. **News API** - FREE, 100/day
-6. **Google Places** - PAID, last resort only
+Cost-related changes in this round:
 
-## Features (Planned)
+- Search results are no longer sent through AI enrichment. That used to be one AI call per POI per search.
+- Two narrations that were generated and then discarded are gone: the tour summary on first selection, and the per-POI detail at tour start.
+- Combining summary and detail into one AI call halved narration calls.
+- Popular narrations no longer regenerate every 24 hours.
+- Discover no longer runs a `NetworkOnly` Places search on every launch.
+- Offline downloads no longer pay for Google Cloud TTS clips that nothing played.
+- Optional AI work (description enrichment) stops once that day's AI spend passes `CostLimits.DAILY_OPTIONAL_AI_BUDGET_USD`.
 
-### Current Status
+### Tracking and reports
 
-✅ Project structure created
-✅ Core models implemented
-✅ Multi-module architecture
-✅ Theme and navigation setup
-⏳ Data layer (in progress)
-⏳ Domain layer (in progress)
-⏳ UI components (in progress)
+Every external call and every cache hit is one row in the `api_usage_events` ledger. Each row records the service, operation, cost, tokens, model, POI, tour, tour run, whether it was a cache hit, and the cost that hit avoided.
 
-### Feature Parity with iOS
+- **Google and free APIs** are recorded by `UsageTrackingInterceptor` on the shared OkHttp client and on Coil's image client.
+- **AI calls** are recorded by `AICompletionCache` with real token counts from the response.
+- **Cache hits** are recorded by each cache with `savedUsd`.
 
-Target: 100% feature parity with iOS app
+**Profile → Cost Analytics (Admin)** shows spend by group, service and operation, the most expensive POIs, cost per tour run, daily spend, and cache hit rate and savings, for any date range. **Export** writes a CSV containing those breakdowns plus every raw ledger row, at full precision, for pivot tables.
 
-- [ ] POI Discovery and Search
-- [ ] Multi-source Image Fetching
-- [ ] Audio Tour Narration with TextToSpeech
-- [ ] Proximity-Based Triggers
-- [ ] Multi-Tier Caching
-- [ ] User Profiles and Interests
-- [ ] Tour History
-- [ ] Onboarding Flow
-- [ ] Map Integration with Google Maps
-- [ ] Cost Optimization
+Questions the ledger can answer:
 
-## Building
+- Which features cost the most? Group by `operation`.
+- What does one drive cost? Group by `tour_run_id`.
+- Is the cache working? Compare `cache_hit` rows and `saved_usd` against `cost_usd`.
+- Are we near free-tier quotas (Yelp 5,000/day, News 100/day)? Count rows per service per day.
 
-### Debug Build
+### Next cost levers (not done)
 
-```bash
-./gradlew assembleDebug
-```
-
-### Release Build
-
-```bash
-./gradlew assembleRelease
-```
-
-### Run Tests
-
-```bash
-./gradlew test
-./gradlew connectedAndroidTest
-```
-
-## Code Style
-
-This project follows Kotlin coding conventions:
-
-- Use `val` over `var` when possible
-- Prefer immutable data structures
-- Use meaningful variable names
-- Follow Clean Architecture principles
-- Write unit tests for business logic
-- Use Compose preview functions
-
-## Dependencies
-
-Key dependencies and versions:
-
-- Kotlin: 1.9.20
-- Compose: 1.5.4
-- Hilt: 2.48
-- Retrofit: 2.9.0
-- Room: 2.6.0
-- Coil: 2.5.0
-- Google Play Services: 21.0.1
-
-See `build.gradle.kts` files for complete dependency list.
+1. **Cheaper model for narration.** `XAIService.MODEL` is `grok-4`. A smaller model (e.g. `grok-3-mini`) costs about 10x less per token. Compare narration quality first.
+2. **Shared server-side cache.** Narrations and Places results are cached per device. A backend cache, as in `ProjectRequirements/05_SERVER_ARCHITECTURE.md`, would make each POI cost once for all users.
+3. **Places API (New) with field masks.** Requesting only the fields we display moves searches to cheaper SKUs.
+4. **Fewer category searches.** Each selected category is a separate $0.032 search per area. Merging categories into fewer queries cuts this directly.
 
 ## Testing
 
-### Unit Tests
+```bash
+./gradlew test
+```
 
-Located in `src/test/`:
-- ViewModel tests
-- Repository tests
-- Use case tests
-- Model tests
+New and updated tests: `NarrationPlannerTest`, `CachedNarrationServiceTest` and `AudioPlaybackManagerTest` (domain); `ApiPriceBookTest`, `XAIServiceTest` and `POIRepositoryTest` (data).
 
-### Integration Tests
+**Known issue:** three older domain tests don't compile and block the domain test task: `TTSServiceTest`, `GenerateNarrationUseCaseTest` and `GetPOIsNearbyUseCaseTest`. They reference classes that no longer exist, or the data module. They need rewriting or removing before `./gradlew :domain:test` can run.
 
-Located in `src/androidTest/`:
-- UI tests with Compose Testing
-- Database tests
-- API integration tests
+## Documentation
 
-## Contributing
-
-1. Follow the existing architecture and patterns
-2. Write tests for new features
-3. Update documentation
-4. Ensure feature parity with iOS app
-
-## Cross-Platform Development
-
-This Android app mirrors the iOS app for feature parity:
-
-- Same POI models and data structures
-- Same multi-source API strategy
-- Same caching approach
-- Same narration phases and proximity triggers
-
-See `../ProjectRequirements/` for full project documentation.
-
-## Server-Side API (Future)
-
-A backend server is planned to share cached data between iOS and Android:
-
-- FastAPI (Python) backend
-- PostgreSQL + Redis caching
-- S3 image storage
-- Cost reduction from $11,700/month → $260/month
-
-See `../ProjectRequirements/05_SERVER_ARCHITECTURE.md` for details.
-
-## License
-
-Proprietary - All rights reserved
-
-## Support
-
-For API key setup: See `../ProjectRequirements/GETTING_API_KEYS.md`
-For architecture: See `../ProjectRequirements/06_ANDROID_ARCHITECTURE.md`
-For features: See `../ProjectRequirements/02_FEATURES.md`
+- `../ProjectRequirements/`: product requirements and target architecture
+- `../COST_REDUCTION_PLAN.md`, `../NARRATION_CACHING_IMPLEMENTATION.md`: design background for the cost work above
+- `PROVIDER_ARCHITECTURE.md`: switching AI and TTS providers

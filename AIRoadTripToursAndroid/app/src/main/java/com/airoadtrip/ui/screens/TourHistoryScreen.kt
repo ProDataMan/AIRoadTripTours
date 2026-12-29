@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.airoadtrip.core.models.Tour
+import com.airoadtrip.core.models.TourHistory
 import com.airoadtrip.ui.viewmodels.TourHistoryViewModel
 import java.text.SimpleDateFormat
 import java.util.*
@@ -29,7 +30,9 @@ fun TourHistoryScreen(
     viewModel: TourHistoryViewModel = hiltViewModel()
 ) {
     val tourHistory by viewModel.tourHistory.collectAsState()
+    val tourRuns by viewModel.tourRuns.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    var selectedTab by remember { mutableStateOf(0) }
 
     Scaffold(
         topBar = {
@@ -48,32 +51,63 @@ fun TourHistoryScreen(
             )
         }
     ) { paddingValues ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            when {
-                isLoading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
-                tourHistory.isEmpty() -> {
-                    EmptyTourHistoryView()
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(tourHistory) { tour ->
-                            TourHistoryCard(
-                                tour = tour,
-                                onStart = { onReplayTour(tour) },
-                                onDelete = { viewModel.deleteTour(tour.id) }
-                            )
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Saved") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("History") })
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                when {
+                    isLoading -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+                    selectedTab == 0 && tourHistory.isEmpty() -> {
+                        EmptyTourHistoryView(
+                            title = "No Saved Tours",
+                            message = "Select stops on the Discover screen to build a tour"
+                        )
+                    }
+                    selectedTab == 1 && tourRuns.isEmpty() -> {
+                        EmptyTourHistoryView(
+                            title = "No Tour History",
+                            message = "Tours you drive appear here, completed or not"
+                        )
+                    }
+                    selectedTab == 0 -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(tourHistory) { tour ->
+                                TourHistoryCard(
+                                    tour = tour,
+                                    onStart = { onReplayTour(tour) },
+                                    onDelete = { viewModel.deleteTour(tour.id) }
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(tourRuns, key = { it.id }) { run ->
+                                TourRunCard(
+                                    run = run,
+                                    onDriveAgain = viewModel.savedTourFor(run)?.let { tour -> { onReplayTour(tour) } },
+                                    onDelete = { viewModel.deleteTourRun(run.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -82,8 +116,91 @@ fun TourHistoryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EmptyTourHistoryView() {
+private fun TourRunCard(
+    run: TourHistory,
+    onDriveAgain: (() -> Unit)?,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = run.tourName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = formatDate(run.startedAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                AssistChip(
+                    onClick = {},
+                    label = {
+                        Text(
+                            when {
+                                run.isCompleted() -> "Completed"
+                                run.isInProgress() -> "In progress"
+                                else -> "Stopped early"
+                            }
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (run.isCompleted()) Icons.Default.CheckCircle else Icons.Default.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TourStatItem(icon = Icons.Default.Place, label = "${run.poisVisited}/${run.poisTotal} narrated")
+                run.distance?.takeIf { it > 0 }?.let { distance ->
+                    TourStatItem(icon = Icons.Default.DirectionsCar, label = String.format("%.1f mi", distance))
+                }
+                run.duration?.let { minutes ->
+                    TourStatItem(icon = Icons.Default.Schedule, label = formatDuration(minutes))
+                }
+            }
+
+            if (run.costUsd > 0) {
+                Text(
+                    text = "API cost: $${"%.4f".format(run.costUsd)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDelete) { Text("Remove") }
+                onDriveAgain?.let { TextButton(onClick = it) { Text("Drive Again") } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTourHistoryView(title: String, message: String) {
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -97,13 +214,13 @@ private fun EmptyTourHistoryView() {
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "No Tour History",
+            text = title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Start exploring to build your tour history",
+            text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

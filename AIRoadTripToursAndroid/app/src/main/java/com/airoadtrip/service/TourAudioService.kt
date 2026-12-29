@@ -83,36 +83,8 @@ class TourAudioService : Service() {
 
                 Log.d(TAG, "📍 Geofence trigger: POI=$poiId, Zone=$zoneType, Transition=$transitionType")
 
-                // TODO: Trigger appropriate narration based on zone type
-                // This requires extending AudioTourManager interface to support geofence-triggered narrations
-                when (zoneType) {
-                    "teaser" -> {
-                        if (transitionType == "enter") {
-                            // Trigger teaser narration (3-5 min away)
-                            Log.d(TAG, "🎯 Triggering teaser narration for POI $poiId")
-                        }
-                    }
-                    "detailed" -> {
-                        if (transitionType == "enter") {
-                            // Trigger detailed narration (1-2 min away)
-                            Log.d(TAG, "🎯 Triggering detailed narration for POI $poiId")
-                        }
-                    }
-                    "arrival" -> {
-                        if (transitionType == "enter") {
-                            // Trigger arrival prompt (< 1 min away)
-                            Log.d(TAG, "🎯 Triggering arrival prompt for POI $poiId")
-                        } else if (transitionType == "dwell") {
-                            // User has been at POI for 30 seconds
-                            Log.d(TAG, "🎯 User dwelling at POI $poiId - offer guided tour")
-                        }
-                    }
-                    "exit" -> {
-                        if (transitionType == "exit") {
-                            // User left POI area, move to next
-                            Log.d(TAG, "🎯 User exited POI $poiId")
-                        }
-                    }
+                if (poiId != null && zoneType != null && transitionType != null) {
+                    audioTourManager.onGeofenceEvent(poiId, zoneType, transitionType)
                 }
             }
         }
@@ -150,6 +122,10 @@ class TourAudioService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        intent?.getStringExtra("tourName")?.let {
+            currentTourName = it
+            updateNotification()
+        }
         when (intent?.action) {
             ACTION_PAUSE -> {
                 serviceScope.launch {
@@ -189,15 +165,13 @@ class TourAudioService : Service() {
             }
             .launchIn(serviceScope)
 
-        // Monitor current session for POI name
-        serviceScope.launch {
-            audioTourManager.sessions.collect { sessions ->
-                audioTourManager.currentSessionIndex.collect { currentIndex ->
-                    currentPOIName = sessions.getOrNull(currentIndex)?.poiId
-                    updateNotification()
-                }
+        // Show the POI currently being narrated (or approached) in the notification
+        audioTourManager.currentPOI
+            .onEach { poi ->
+                currentPOIName = poi?.name
+                updateNotification()
             }
-        }
+            .launchIn(serviceScope)
     }
 
     /**
@@ -217,8 +191,8 @@ class TourAudioService : Service() {
                 _currentSpeed.value = currentSpd
                 _locationAccuracy.value = update.accuracy
 
-                // Update audio tour manager with new location
-                audioTourManager.updateLocation(currentLoc)
+                // Drive proximity-triggered narration (speed makes ETA-based triggers accurate)
+                audioTourManager.updateProximity(currentLoc, currentSpd)
 
                 Log.d(TAG, "📍 Location update: ${currentLoc.latitude}, ${currentLoc.longitude}, speed=${currentSpd}mph")
             }

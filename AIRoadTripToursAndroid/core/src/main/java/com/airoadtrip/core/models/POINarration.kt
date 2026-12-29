@@ -6,11 +6,14 @@ import java.util.UUID
 /**
  * Cached narration for a POI with usage tracking and regeneration logic.
  *
- * Narrations are reused until one of these conditions is met:
- * - Used 10+ times
- * - User-contributed facts have 10+ upvotes
- * - Last regenerated over 24 hours ago
- * - User reported inaccuracy
+ * A narration is generated once and reused across tours and users. It is regenerated
+ * only when there is a reason to believe the text would change:
+ * - A user reported it as inaccurate
+ * - New verified community facts exist that this version does not include (max once a day)
+ * - The user wants unverified facts and new ones exist (max once a day)
+ *
+ * Usage count alone never triggers regeneration - popular narrations are the ones
+ * whose reuse saves the most money.
  */
 data class POINarration(
     val id: String = UUID.randomUUID().toString(),
@@ -51,7 +54,10 @@ data class POINarration(
     val detailOutputTokens: Int = 0,
 
     // Performance tracking
-    val generationDurationSeconds: Double = 0.0 // Total time to generate both narrations
+    val generationDurationSeconds: Double = 0.0, // Total time to generate both narrations
+
+    // Number of verified community facts folded into this version
+    val verifiedFactsIncluded: Int = 0
 ) {
     /**
      * Total cost for this narration (summary + detail).
@@ -71,7 +77,7 @@ data class POINarration(
     val costPerToken: Double
         get() = if (totalTokens > 0) totalCost / totalTokens else 0.0
     /**
-     * Determines if narration should be regenerated based on usage and feedback.
+     * Determines if narration should be regenerated based on feedback and new facts.
      */
     fun shouldRegenerate(
         verifiedFactsCount: Int,
@@ -83,23 +89,17 @@ data class POINarration(
             return true
         }
 
-        // Check if enough time has passed (24 hours)
         val hoursSinceRegeneration = (Date().time - lastRegeneratedAt.time) / (1000 * 60 * 60)
-        val hasBeenUsed10Times = usageCount >= 10
-        val hasVerifiedFacts = verifiedFactsCount > 0
+        if (hoursSinceRegeneration < MIN_HOURS_BETWEEN_REGENERATIONS) {
+            return false
+        }
 
-        // Regenerate if:
-        // 1. Used 10+ times AND has verified facts to include
-        // 2. Last regenerated over 24 hours ago AND (used 10+ times OR has verified facts)
-        if (hasBeenUsed10Times && hasVerifiedFacts) {
+        // New verified facts this version doesn't include yet
+        if (verifiedFactsCount > verifiedFactsIncluded) {
             return true
         }
 
-        if (hoursSinceRegeneration >= 24 && (hasBeenUsed10Times || hasVerifiedFacts)) {
-            return true
-        }
-
-        // Regenerate if user wants unverified facts and there are new ones available
+        // User wants unverified facts and there are some this version doesn't include
         if (userWantsUnverified && unverifiedFactsCount > 0 && !includesUnverifiedFacts) {
             return true
         }
@@ -127,5 +127,10 @@ data class POINarration(
             usageCount = 0,
             inaccuracyReports = 0
         )
+    }
+
+    companion object {
+        /** Minimum gap between regenerations of the same POI narration. */
+        const val MIN_HOURS_BETWEEN_REGENERATIONS = 24L
     }
 }

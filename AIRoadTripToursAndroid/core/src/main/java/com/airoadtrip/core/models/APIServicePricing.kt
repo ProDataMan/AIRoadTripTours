@@ -14,7 +14,9 @@ object APIServicePricing {
      */
     object GoogleMaps {
         // Places API
-        const val PLACE_SEARCH_PER_REQUEST = 0.032 // $32 per 1000 requests
+        const val PLACE_SEARCH_PER_REQUEST = 0.032 // $32 per 1000 requests (Nearby Search)
+        const val PLACE_TEXT_SEARCH_PER_REQUEST = 0.032 // $32 per 1000
+        const val PLACE_AUTOCOMPLETE_PER_REQUEST = 0.00283 // $2.83 per 1000
         const val PLACE_DETAILS_BASIC_PER_REQUEST = 0.017 // $17 per 1000
         const val PLACE_DETAILS_CONTACT_PER_REQUEST = 0.003 // $3 per 1000
         const val PLACE_DETAILS_ATMOSPHERE_PER_REQUEST = 0.005 // $5 per 1000
@@ -32,7 +34,10 @@ object APIServicePricing {
         const val DISTANCE_MATRIX_PER_ELEMENT = 0.005 // $5 per 1000 elements
 
         // Maps SDK
-        const val DYNAMIC_MAPS_PER_LOAD = 0.007 // $7 per 1000 loads
+        // The native Maps SDK for Android/iOS has no per-load charge; the $7/1000 rate
+        // applies only to the Maps JavaScript API. Kept for reference.
+        const val DYNAMIC_MAPS_PER_LOAD = 0.007 // $7 per 1000 loads (JavaScript API only)
+        const val MOBILE_NATIVE_MAP_LOAD = 0.0
         const val STATIC_MAPS_PER_REQUEST = 0.002 // $2 per 1000
     }
 
@@ -87,14 +92,34 @@ data class APICallCost(
 /**
  * Types of API services that incur costs.
  */
-enum class APIService(val displayName: String) {
+enum class APIService(val displayName: String, val isPaid: Boolean = true) {
     PLACES_API("Google Places API"),
     GEOCODING_API("Google Geocoding API"),
     DIRECTIONS_API("Google Directions API"),
+    DISTANCE_MATRIX_API("Google Distance Matrix API"),
     MAPS_SDK("Google Maps SDK"),
     XAI_API("xAI Grok API"),
+    OPENAI_API("OpenAI API"),
     TEXT_TO_SPEECH("Text-to-Speech"),
-    CLOUD_STORAGE("Cloud Storage")
+    CLOUD_STORAGE("Cloud Storage"),
+
+    // Free sources - tracked for request volume and quota monitoring
+    WIKIPEDIA("Wikipedia / Wikimedia Commons", isPaid = false),
+    YELP("Yelp Fusion (5,000/day free)", isPaid = false),
+    NEWS_API("News API (100/day free)", isPaid = false),
+    OPEN_METEO("Open-Meteo Weather", isPaid = false),
+    OTHER("Other", isPaid = false);
+
+    /** Reporting group used by the admin dashboard. */
+    val group: String
+        get() = when (this) {
+            XAI_API, OPENAI_API -> "AI"
+            PLACES_API -> "Places"
+            GEOCODING_API, DIRECTIONS_API, DISTANCE_MATRIX_API, MAPS_SDK -> "Navigation"
+            TEXT_TO_SPEECH -> "TTS"
+            CLOUD_STORAGE -> "Storage"
+            else -> "Free"
+        }
 }
 
 /**

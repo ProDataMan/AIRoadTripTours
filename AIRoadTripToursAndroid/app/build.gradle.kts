@@ -106,6 +106,9 @@ dependencies {
     // Coil for image loading
     implementation("io.coil-kt:coil-compose:2.5.0")
 
+    // OkHttp (Coil's image client goes through the usage-tracking interceptor)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
     // Google Play Services
     implementation("com.google.android.gms:play-services-location:21.0.1")
     implementation("com.google.android.gms:play-services-maps:18.2.0")

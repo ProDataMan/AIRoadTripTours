@@ -5,10 +5,13 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.airoadtrip.core.models.POI
+import com.airoadtrip.core.utils.Result
 import com.airoadtrip.domain.model.AudioNarrationSession
 import com.airoadtrip.domain.model.AudioTourState
 import com.airoadtrip.domain.model.PlaybackState
+import com.airoadtrip.domain.repository.TourRepository
 import com.airoadtrip.domain.service.AudioTourService
+import com.airoadtrip.domain.service.CachedNarrationService
 import com.airoadtrip.service.AudioTourForegroundService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -23,8 +26,12 @@ import javax.inject.Inject
 @HiltViewModel
 class AudioTourViewModel @Inject constructor(
     private val audioTourService: AudioTourService,
+    private val tourRepository: TourRepository,
+    private val narrationService: CachedNarrationService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+
+    private var loadedTourId: String? = null
 
     companion object {
         private const val TAG = "AudioTourViewModel"
@@ -84,6 +91,25 @@ class AudioTourViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /**
+     * Loads a saved tour and prepares it for listening (no-op if already loaded).
+     */
+    fun loadTour(tourId: String) {
+        if (loadedTourId == tourId && tourState.value.playbackState != PlaybackState.IDLE) return
+        viewModelScope.launch {
+            _isLoading.value = true
+            val tour = (tourRepository.getSavedTours() as? Result.Success)?.data?.firstOrNull { it.id == tourId }
+                ?: (tourRepository.getActiveTour() as? Result.Success)?.data?.takeIf { it.id == tourId }
+            if (tour == null) {
+                _error.value = "Tour not found"
+                _isLoading.value = false
+                return@launch
+            }
+            loadedTourId = tourId
+            prepareTourFromPOIs(tour.pois)
+        }
+    }
+
+    /**
      * Prepares an audio tour from a list of POIs.
      *
      * @param pois List of POIs to create tour from
@@ -102,15 +128,18 @@ class AudioTourViewModel @Inject constructor(
 
                 Log.d(TAG, "Preparing tour from ${pois.size} POIs")
 
-                // Convert POIs to narration sessions
+                // Same cached narrations used by the driving tour: each POI is generated
+                // at most once, then reused here for free
                 val sessions = pois.mapIndexed { index, poi ->
+                    val narration = (narrationService.getNarration(poi) as? Result.Success)?.data
+                        ?: narrationService.localNarration(poi)
                     AudioNarrationSession(
                         poiId = poi.id,
                         poiName = poi.name,
                         title = "Stop ${index + 1}: ${poi.name}",
-                        introText = poi.description ?: "Welcome to ${poi.name}",
-                        detailText = poi.fullDescription ?: generateDetailText(poi),
-                        durationSeconds = estimateDuration(poi),
+                        introText = narration.summaryText,
+                        detailText = narration.detailText,
+                        durationSeconds = estimateDuration("${narration.summaryText} ${narration.detailText}"),
                         hasBeenPlayed = false
                     )
                 }
@@ -289,28 +318,8 @@ class AudioTourViewModel @Inject constructor(
 
     // Private helper methods
 
-    private fun generateDetailText(poi: POI): String {
-        return buildString {
-            append("This is ${poi.name}. ")
-
-            poi.category?.let { category ->
-                append("It's categorized as $category. ")
-            }
-
-            poi.description?.let { description ->
-                append(description)
-            }
-
-            if (isEmpty()) {
-                append("Enjoy your visit!")
-            }
-        }
-    }
-
-    private fun estimateDuration(poi: POI): Int {
-        // Estimate duration based on text length
+    private fun estimateDuration(text: String): Int {
         // Average speaking rate: 150 words per minute
-        val text = "${poi.description ?: ""} ${poi.fullDescription ?: ""}"
         val wordCount = text.split("\\s+".toRegex()).size
         return (wordCount / 150.0 * 60).toInt() // seconds
     }

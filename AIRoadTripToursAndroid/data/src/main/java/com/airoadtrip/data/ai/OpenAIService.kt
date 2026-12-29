@@ -7,7 +7,9 @@ import com.aallam.openai.api.chat.ChatRole
 import com.aallam.openai.api.model.ModelId
 import com.aallam.openai.client.OpenAI
 import com.airoadtrip.core.models.AIGenerationResult
+import com.airoadtrip.core.models.APIService
 import com.airoadtrip.core.models.POI
+import com.airoadtrip.core.models.UsageOperation
 import com.airoadtrip.core.utils.Result
 import com.airoadtrip.domain.repository.AIContext
 import com.airoadtrip.domain.repository.AIService
@@ -24,13 +26,14 @@ import kotlin.system.measureTimeMillis
  */
 @Singleton
 class OpenAIService @Inject constructor(
-    private val openAI: OpenAI
+    private val openAI: OpenAI,
+    private val completionCache: AICompletionCache
 ) : AIService {
 
     override suspend fun generatePOIDescription(poi: POI): Result<String> {
         return try {
             val prompt = buildPOIDescriptionPrompt(poi)
-            val description = generateCompletion(prompt)
+            val description = generateCompletion(prompt, operation = UsageOperation.AI_POI_DESCRIPTION, poiId = poi.id)
             Result.success(description)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI description: ${e.message}", e))
@@ -44,7 +47,7 @@ class OpenAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildPOINarrationPrompt(poi, context, style)
-            val narration = generateCompletion(prompt)
+            val narration = generateCompletion(prompt, maxTokens = 1500, operation = UsageOperation.AI_POI_NARRATION, poiId = poi.id)
             Result.success(narration)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI narration: ${e.message}", e))
@@ -58,7 +61,7 @@ class OpenAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildTourIntroductionPrompt(tourName, pois, userInterests)
-            val introduction = generateCompletion(prompt)
+            val introduction = generateCompletion(prompt, operation = UsageOperation.AI_TOUR_INTRO)
             Result.success(introduction)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate tour introduction: ${e.message}", e))
@@ -71,7 +74,7 @@ class OpenAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildPOITeaserPrompt(poi, maxLength)
-            val teaser = generateCompletion(prompt)
+            val teaser = generateCompletion(prompt, operation = UsageOperation.AI_POI_TEASER, poiId = poi.id)
             Result.success(teaser)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI teaser: ${e.message}", e))
@@ -86,7 +89,7 @@ class OpenAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
-            val summary = generateCompletion(prompt, maxTokens = 100)
+            val summary = generateCompletion(prompt, maxTokens = 100, operation = UsageOperation.AI_POI_SUMMARY, poiId = poi.id)
             Result.success(summary)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI summary: ${e.message}", e))
@@ -99,7 +102,7 @@ class OpenAIService @Inject constructor(
     ): Result<List<String>> {
         return try {
             val prompt = buildPOIFactsPrompt(poi, count)
-            val factsText = generateCompletion(prompt)
+            val factsText = generateCompletion(prompt, operation = UsageOperation.AI_POI_FACTS, poiId = poi.id)
             val facts = factsText.split("\n")
                 .filter { it.isNotBlank() }
                 .map { it.trim().removePrefix("-").removePrefix("•").trim() }
@@ -118,7 +121,7 @@ class OpenAIService @Inject constructor(
     ): Result<AIGenerationResult> {
         return try {
             val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
-            val result = generateCompletionWithUsageInternal(prompt, maxTokens = 100)
+            val result = generateCompletionWithUsageInternal(prompt, 100, UsageOperation.AI_POI_SUMMARY, poi.id)
             Result.success(result)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI summary with usage: ${e.message}", e))
@@ -132,7 +135,7 @@ class OpenAIService @Inject constructor(
     ): Result<AIGenerationResult> {
         return try {
             val prompt = buildPOINarrationPrompt(poi, context, style)
-            val result = generateCompletionWithUsageInternal(prompt, maxTokens = 1500)
+            val result = generateCompletionWithUsageInternal(prompt, 1500, UsageOperation.AI_POI_NARRATION, poi.id)
             Result.success(result)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI narration with usage: ${e.message}", e))
@@ -144,7 +147,7 @@ class OpenAIService @Inject constructor(
         maxTokens: Int
     ): Result<AIGenerationResult> {
         return try {
-            val result = generateCompletionWithUsageInternal(prompt, maxTokens)
+            val result = generateCompletionWithUsageInternal(prompt, maxTokens, UsageOperation.AI_COMPLETION, null)
             Result.success(result)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate completion with usage: ${e.message}", e))
@@ -360,26 +363,23 @@ class OpenAIService @Inject constructor(
     /**
      * Generates a completion using OpenAI API.
      */
-    private suspend fun generateCompletion(prompt: String, maxTokens: Int = 500): String {
-        val request = ChatCompletionRequest(
-            model = ModelId("gpt-4"),
-            messages = listOf(
-                ChatMessage(
-                    role = ChatRole.System,
-                    content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
-                ),
-                ChatMessage(
-                    role = ChatRole.User,
-                    content = prompt
-                )
-            ),
-            temperature = 0.7,
-            maxTokens = maxTokens
-        )
-
-        val completion: ChatCompletion = openAI.chatCompletion(request)
-        return completion.choices.firstOrNull()?.message?.content
-            ?: throw AIException("No completion generated")
+    private suspend fun generateCompletion(
+        prompt: String,
+        maxTokens: Int = 500,
+        operation: String,
+        poiId: String? = null
+    ): String {
+        return completionCache.getOrGenerate(
+            operation = operation,
+            service = APIService.OPENAI_API,
+            model = MODEL,
+            systemPrompt = SYSTEM_PROMPT,
+            prompt = prompt,
+            maxTokens = maxTokens,
+            poiId = poiId
+        ) {
+            requestCompletion(prompt, maxTokens)
+        }
     }
 
     /**
@@ -387,16 +387,30 @@ class OpenAIService @Inject constructor(
      */
     private suspend fun generateCompletionWithUsageInternal(
         prompt: String,
-        maxTokens: Int = 500
+        maxTokens: Int,
+        operation: String,
+        poiId: String?
+    ): AIGenerationResult {
+        return completionCache.record(operation, APIService.OPENAI_API, poiId) {
+            requestCompletion(prompt, maxTokens)
+        }
+    }
+
+    /**
+     * Calls the OpenAI chat completions API and returns the text with token usage.
+     */
+    private suspend fun requestCompletion(
+        prompt: String,
+        maxTokens: Int
     ): AIGenerationResult {
         val startTime = System.currentTimeMillis()
 
         val request = ChatCompletionRequest(
-            model = ModelId("gpt-4"),
+            model = ModelId(MODEL),
             messages = listOf(
                 ChatMessage(
                     role = ChatRole.System,
-                    content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
+                    content = SYSTEM_PROMPT
                 ),
                 ChatMessage(
                     role = ChatRole.User,
@@ -419,13 +433,31 @@ class OpenAIService @Inject constructor(
             text = text,
             inputTokens = usage.promptTokens ?: 0,
             outputTokens = usage.completionTokens ?: 0,
-            modelUsed = "gpt-4",
+            modelUsed = completion.model?.id ?: MODEL,
             durationSeconds = durationSeconds
         )
     }
+
+    override suspend fun generateCompletionWithUsage(
+        prompt: String,
+        maxTokens: Int,
+        operation: String,
+        poiId: String?
+    ): Result<AIGenerationResult> {
+        return try {
+            Result.success(generateCompletionWithUsageInternal(prompt, maxTokens, operation, poiId))
+        } catch (e: Exception) {
+            Result.error(AIException("Failed to generate completion with usage: ${e.message}", e))
+        }
+    }
+
+    companion object {
+        /** Model used for all OpenAI calls; gpt-4o-mini costs 100-200x less per token than gpt-4. */
+        const val MODEL = "gpt-4"
+
+        private const val SYSTEM_PROMPT =
+            "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
+    }
 }
 
-/**
- * Exception for AI service errors.
- */
 class AIException(message: String, cause: Throwable? = null) : Exception(message, cause)

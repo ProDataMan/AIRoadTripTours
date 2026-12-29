@@ -1,7 +1,12 @@
 package com.airoadtrip.data.tts.google
 
 import android.util.Base64
+import com.airoadtrip.core.models.APIService
+import com.airoadtrip.core.models.ApiUsageEvent
+import com.airoadtrip.core.models.UsageOperation
 import com.airoadtrip.core.utils.Result
+import com.airoadtrip.data.usage.ApiPriceBook
+import com.airoadtrip.domain.service.UsageTracker
 import com.airoadtrip.domain.repository.TTSAudio
 import com.airoadtrip.domain.repository.TTSException
 import com.airoadtrip.domain.repository.TTSOptions
@@ -20,7 +25,8 @@ import javax.inject.Singleton
 @Singleton
 class GoogleTTSService @Inject constructor(
     private val api: GoogleTTSApi,
-    private val apiKey: String
+    private val apiKey: String,
+    private val usageTracker: UsageTracker
 ) : TTSService {
 
     override suspend fun textToSpeech(
@@ -45,7 +51,32 @@ class GoogleTTSService @Inject constructor(
                 )
             )
 
-            val response = api.synthesize(request, apiKey)
+            val voiceName = voice ?: DEFAULT_VOICE
+            val response = try {
+                api.synthesize(request, apiKey)
+            } catch (e: Exception) {
+                usageTracker.record(
+                    ApiUsageEvent(
+                        service = APIService.TEXT_TO_SPEECH,
+                        operation = UsageOperation.TTS_GOOGLE,
+                        characters = text.length,
+                        success = false,
+                        detail = e.message?.take(200)
+                    )
+                )
+                throw e
+            }
+
+            // Billed per input character, at a rate that depends on the voice tier
+            usageTracker.record(
+                ApiUsageEvent(
+                    service = APIService.TEXT_TO_SPEECH,
+                    operation = UsageOperation.TTS_GOOGLE,
+                    costUsd = ApiPriceBook.googleTtsCost(text.length, voiceName),
+                    characters = text.length,
+                    model = voiceName
+                )
+            )
 
             // Decode base64 audio content
             val audioData = Base64.decode(response.audioContent, Base64.DEFAULT)

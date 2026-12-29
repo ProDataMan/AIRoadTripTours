@@ -121,17 +121,13 @@ class AudioTourServiceImpl @Inject constructor(
                 startTimeMillis = System.currentTimeMillis()
                 startElapsedTimeTracking()
 
-                val success = ttsService.speak(narrationText, utteranceId)
+                val finished = ttsService.speakAndAwait(narrationText, utteranceId)
 
-                if (!success) {
-                    Log.e(TAG, "Failed to start TTS playback")
-                    updateState { it.updatePlaybackState(PlaybackState.ERROR) }
+                if (!finished) {
+                    // Speech failed or another feature took over the shared TTS engine
+                    Log.w(TAG, "Narration did not finish for ${currentSession.poiName}")
+                    updateState { it.updatePlaybackState(PlaybackState.PAUSED) }
                     return@launch
-                }
-
-                // Wait for TTS to finish
-                while (ttsService.isSpeaking()) {
-                    delay(100)
                 }
 
                 // Mark session as played
@@ -297,10 +293,11 @@ class AudioTourServiceImpl @Inject constructor(
     }
 
     override fun release() {
-        serviceScope.cancel()
         playbackJob?.cancel()
         stopElapsedTimeTracking()
-        ttsService.release()
+        // The TTS engine and this singleton's scope are shared app-wide; cancelling the
+        // playback job stops speech without shutting either down
+        playbackJob = null
         Log.d(TAG, "AudioTourService released")
     }
 

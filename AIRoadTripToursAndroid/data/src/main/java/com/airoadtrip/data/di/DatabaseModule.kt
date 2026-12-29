@@ -7,6 +7,9 @@ import com.airoadtrip.data.db.dao.POIDao
 import com.airoadtrip.data.db.dao.POINarrationDao
 import com.airoadtrip.data.db.dao.TourDao
 import com.airoadtrip.data.db.dao.VehicleDao
+import com.airoadtrip.data.db.dao.ApiUsageDao
+import com.airoadtrip.data.db.dao.ApiResponseCacheDao
+import com.airoadtrip.data.db.dao.TourRunDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -37,7 +40,8 @@ object DatabaseModule {
                 AppDatabase.MIGRATION_3_4,
                 AppDatabase.MIGRATION_4_5,
                 AppDatabase.MIGRATION_5_6,
-                AppDatabase.MIGRATION_6_7
+                AppDatabase.MIGRATION_6_7,
+                AppDatabase.MIGRATION_7_8
             )
             .build()
     }
@@ -64,5 +68,23 @@ object DatabaseModule {
     @Singleton
     fun provideVehicleDao(database: AppDatabase): VehicleDao {
         return database.vehicleDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideApiUsageDao(database: AppDatabase): ApiUsageDao {
+        return database.apiUsageDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideApiResponseCacheDao(database: AppDatabase): ApiResponseCacheDao {
+        return database.apiResponseCacheDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideTourRunDao(database: AppDatabase): TourRunDao {
+        return database.tourRunDao()
     }
 }

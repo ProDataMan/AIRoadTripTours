@@ -38,7 +38,6 @@ class DiscoverViewModel @Inject constructor(
     private val tourRepository: com.airoadtrip.domain.repository.TourRepository,
     private val userProfileRepository: com.airoadtrip.domain.repository.UserProfileRepository,
     private val locationService: com.airoadtrip.domain.service.LocationService,
-    private val aiService: com.airoadtrip.domain.repository.AIService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -114,7 +113,9 @@ class DiscoverViewModel @Inject constructor(
                     location = location,
                     radius = 40234, // 25 miles in meters
                     categories = categories,
-                    strategy = com.airoadtrip.domain.repository.CacheStrategy.NetworkOnly
+                    // CacheFirst: only pays for Places searches the first time (or after the
+                    // 30-day disk cache expires), not on every app launch
+                    strategy = com.airoadtrip.domain.repository.CacheStrategy.CacheFirst
                 )
                 Log.d("DiscoverViewModel", "✅ Cache pre-warmed successfully")
             } catch (e: Exception) {
@@ -281,11 +282,11 @@ class DiscoverViewModel @Inject constructor(
 
     /**
      * Toggles POI selection for tour creation.
-     * Automatically generates tour summary narration when first POI is selected.
+     *
+     * No AI work happens here: narration is generated once per POI (and cached) when
+     * the tour introduction or the tour itself needs it.
      */
     fun togglePOISelection(poi: POI) {
-        val previousCount = _uiState.value.selectedPOIs.size
-
         _uiState.update { state ->
             val selectedPOIs = state.selectedPOIs.toMutableList()
             if (selectedPOIs.contains(poi)) {
@@ -296,49 +297,6 @@ class DiscoverViewModel @Inject constructor(
             state.copy(selectedPOIs = selectedPOIs)
         }
 
-        // Generate tour summary narration when first POI is selected
-        val newCount = _uiState.value.selectedPOIs.size
-        if (previousCount == 0 && newCount == 1) {
-            generateTourSummaryNarration()
-        }
-    }
-
-    /**
-     * Generates tour summary narration in the background.
-     * Called automatically when the first POI is selected.
-     */
-    private fun generateTourSummaryNarration() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val selectedPOIs = _uiState.value.selectedPOIs
-            if (selectedPOIs.isEmpty()) return@launch
-
-            Log.d("DiscoverViewModel", "Generating tour summary narration for ${selectedPOIs.size} POI(s)...")
-
-            // Get user interests for narration context
-            val userInterests = mutableListOf<String>()
-            userProfileRepository.getProfile().fold(
-                onSuccess = { profile ->
-                    userInterests.addAll(profile.interests.map { it.name })
-                },
-                onFailure = { /* Continue without interests */ }
-            )
-
-            // Generate tour introduction narration
-            when (val result = aiService.generateTourIntroduction(
-                tourName = null,
-                pois = selectedPOIs,
-                userInterests = userInterests.ifEmpty { null }
-            )) {
-                is com.airoadtrip.core.utils.Result.Success -> {
-                    Log.d("DiscoverViewModel", "Tour summary narration generated successfully")
-                    // Store in tour repository cache or state for later use
-                }
-                is com.airoadtrip.core.utils.Result.Error -> {
-                    Log.e("DiscoverViewModel", "Failed to generate tour summary narration", result.exception)
-                }
-                is com.airoadtrip.core.utils.Result.Loading -> { /* Ignore */ }
-            }
-        }
     }
 
     /**
@@ -472,95 +430,22 @@ class DiscoverViewModel @Inject constructor(
 
     /**
      * Sets a tour as active in the repository (called before navigating to TourScreen).
-     * Generates detail narrations for all POIs in the background.
+     * The tour manager prefetches and caches narrations when the tour starts.
      */
     fun setActiveTourAndNavigate(tour: Tour) {
         viewModelScope.launch {
             tourRepository.setActiveTour(tour)
-            // Generate detail narrations in background
-            generateDetailNarrationsInBackground(tour)
         }
     }
 
     /**
      * Starts a tour by setting it as active and preparing for navigation.
-     * Generates detail narrations for all POIs in the background.
      */
     fun startTour(tour: Tour) {
         viewModelScope.launch {
             tourRepository.setActiveTour(tour)
             _uiState.update { it.copy(tourToStart = tour) }
-            // Generate detail narrations in background
-            generateDetailNarrationsInBackground(tour)
         }
-    }
-
-    /**
-     * Generates detail narrations for all POIs in the tour in the background.
-     * This runs concurrently and doesn't block UI or navigation.
-     */
-    private fun generateDetailNarrationsInBackground(tour: Tour) {
-        viewModelScope.launch(Dispatchers.IO) {
-            Log.d("DiscoverViewModel", "Generating detail narrations for ${tour.pois.size} POIs in background...")
-
-            // Get user interests for narration context
-            val userInterests = mutableListOf<String>()
-            userProfileRepository.getProfile().fold(
-                onSuccess = { profile ->
-                    userInterests.addAll(profile.interests.map { it.name })
-                },
-                onFailure = { /* Continue without interests */ }
-            )
-
-            // Generate narrations for each POI in parallel
-            tour.pois.forEachIndexed { index, poi ->
-                launch {
-                    val previousPOIs = if (index > 0) tour.pois.subList(0, index) else emptyList()
-                    val distanceFromPrevious = if (index > 0) {
-                        calculateDistance(tour.pois[index - 1].location, poi.location)
-                    } else null
-
-                    when (val result = aiService.generatePOINarration(
-                        poi = poi,
-                        context = com.airoadtrip.domain.repository.AIContext(
-                            previousPOIs = previousPOIs,
-                            userInterests = userInterests.ifEmpty { null },
-                            distanceFromPrevious = distanceFromPrevious
-                        ),
-                        style = com.airoadtrip.domain.repository.AIStyle.EDUCATIONAL
-                    )) {
-                        is com.airoadtrip.core.utils.Result.Success -> {
-                            Log.d("DiscoverViewModel", "Detail narration generated for ${poi.name}")
-                            // Store in narration cache or tour repository
-                        }
-                        is com.airoadtrip.core.utils.Result.Error -> {
-                            Log.e("DiscoverViewModel", "Failed to generate detail narration for ${poi.name}", result.exception)
-                        }
-                        is com.airoadtrip.core.utils.Result.Loading -> { /* Ignore */ }
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Calculates distance in miles between two locations.
-     */
-    private fun calculateDistance(from: com.airoadtrip.core.models.Location, to: com.airoadtrip.core.models.Location): Double {
-        val earthRadius = 3958.8 // Earth radius in miles
-
-        val lat1 = Math.toRadians(from.latitude)
-        val lat2 = Math.toRadians(to.latitude)
-        val deltaLat = Math.toRadians(to.latitude - from.latitude)
-        val deltaLon = Math.toRadians(to.longitude - from.longitude)
-
-        val a = Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) +
-                Math.cos(lat1) * Math.cos(lat2) *
-                Math.sin(deltaLon / 2) * Math.sin(deltaLon / 2)
-
-        val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-
-        return earthRadius * c
     }
 
     /**

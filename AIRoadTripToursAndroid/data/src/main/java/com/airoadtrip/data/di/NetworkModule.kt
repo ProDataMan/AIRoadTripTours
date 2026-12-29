@@ -12,6 +12,8 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
+import com.airoadtrip.data.BuildConfig
+import com.airoadtrip.data.usage.UsageTrackingInterceptor
 import javax.inject.Named
 import javax.inject.Singleton
 
@@ -40,16 +42,25 @@ object NetworkModule {
     @Singleton
     fun provideHttpLoggingInterceptor(): HttpLoggingInterceptor {
         return HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+            // BODY logs full responses (and API keys in query strings) - debug builds only
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BODY
+            } else {
+                HttpLoggingInterceptor.Level.BASIC
+            }
+            redactHeader("Authorization")
         }
     }
 
     @Provides
     @Singleton
     fun provideOkHttpClient(
-        loggingInterceptor: HttpLoggingInterceptor
+        loggingInterceptor: HttpLoggingInterceptor,
+        usageTrackingInterceptor: UsageTrackingInterceptor
     ): OkHttpClient {
         return OkHttpClient.Builder()
+            // Usage tracking first so every call, including logged ones, lands in the cost ledger
+            .addInterceptor(usageTrackingInterceptor)
             .addInterceptor(loggingInterceptor)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

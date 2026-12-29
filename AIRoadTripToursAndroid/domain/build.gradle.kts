@@ -6,6 +6,11 @@ plugins {
 }
 
 android {
+    // Unit tests run on the JVM; return defaults for android.util.Log and other stubs
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     namespace = "com.airoadtrip.domain"
     compileSdk = 34
 

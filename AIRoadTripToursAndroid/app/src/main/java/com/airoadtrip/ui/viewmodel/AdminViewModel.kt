@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.airoadtrip.core.models.UsageOperation
+import com.airoadtrip.core.models.UsageReport
+import com.airoadtrip.data.usage.UsageReportRepository
 import javax.inject.Inject
 
 /**
@@ -25,8 +28,13 @@ class AdminViewModel @Inject constructor(
     private val narrationRepository: NarrationRepositoryImpl,
     private val tourRepository: TourRepository,
     private val costReportExporter: com.airoadtrip.domain.service.CostReportExporter,
-    private val costMonitoringService: com.airoadtrip.domain.service.CostMonitoringService
+    private val costMonitoringService: com.airoadtrip.domain.service.CostMonitoringService,
+    private val usageReportRepository: UsageReportRepository
 ) : ViewModel() {
+
+    // Full ledger-based report (every API call and cache hit)
+    private val _usageReport = MutableStateFlow(UsageReport.EMPTY)
+    val usageReport: StateFlow<UsageReport> = _usageReport.asStateFlow()
 
     private val _allNarrations = MutableStateFlow<List<POINarration>>(emptyList())
     val allNarrations: StateFlow<List<POINarration>> = _allNarrations.asStateFlow()
@@ -164,14 +172,17 @@ class AdminViewModel @Inject constructor(
                             allTours
                         }
                         _allTours.value = filteredTours
-                        calculatePlacesAndNavigationCosts(filteredTours)
                     }
                     is Result.Error -> _errorMessage.value = "Failed to load tours: ${result.exception.message}"
                     is Result.Loading -> {}
                 }
 
-                // Calculate AI costs from filtered narrations
-                _totalCost.value = narrations.sumOf { it.totalCost }
+                // Every paid call is in the usage ledger; derive all service totals from it
+                val report = usageReportRepository.buildReport(startDate, endDate)
+                _usageReport.value = report
+                applyLedgerTotals(report)
+
+                // Average cost per POI narration (from the narration cache)
                 _averageCost.value = if (narrations.isNotEmpty()) {
                     narrations.sumOf { it.totalCost } / narrations.size
                 } else {
@@ -197,8 +208,6 @@ class AdminViewModel @Inject constructor(
                     .sortedByDescending { it.totalCost }
                     .take(10)
 
-                // Calculate grand total
-                _grandTotalCost.value = _totalCost.value + _totalPlacesCost.value + _totalNavigationCost.value
 
                 // Check cost thresholds and generate alerts
                 costMonitoringService.checkCosts(
@@ -217,45 +226,25 @@ class AdminViewModel @Inject constructor(
     }
 
     /**
-     * Calculates Places API and Navigation costs from tours.
+     * Fills the per-service cost figures from the usage ledger.
      */
-    private fun calculatePlacesAndNavigationCosts(tours: List<Tour>) {
-        // Places API costs
-        var searchCost = 0.0
-        var detailsCost = 0.0
-        var photosCost = 0.0
+    private fun applyLedgerTotals(report: UsageReport) {
+        _totalCost.value = report.costForGroup("AI")
 
-        tours.forEach { tour ->
-            tour.pois.forEach { poi ->
-                searchCost += poi.placesApiCost.searchCost
-                detailsCost += poi.placesApiCost.detailsCost
-                photosCost += poi.placesApiCost.photosCost
-            }
-        }
+        _placesSearchCost.value = report.costForOperation(UsageOperation.PLACES_NEARBY) +
+            report.costForOperation(UsageOperation.PLACES_TEXT) +
+            report.costForOperation(UsageOperation.PLACES_AUTOCOMPLETE)
+        _placesDetailsCost.value = report.costForOperation(UsageOperation.PLACES_DETAILS)
+        _placesPhotosCost.value = report.costForOperation(UsageOperation.PLACES_PHOTO)
+        _totalPlacesCost.value = report.costForGroup("Places")
 
-        _placesSearchCost.value = searchCost
-        _placesDetailsCost.value = detailsCost
-        _placesPhotosCost.value = photosCost
-        _totalPlacesCost.value = searchCost + detailsCost + photosCost
+        _directionsCost.value = report.costForOperation(UsageOperation.DIRECTIONS)
+        _distanceMatrixCost.value = report.costForOperation(UsageOperation.DISTANCE_MATRIX)
+        _geocodingCost.value = report.costForOperation(UsageOperation.GEOCODING)
+        _mapLoadsCost.value = 0.0 // Native Maps SDK loads are free
+        _totalNavigationCost.value = report.costForGroup("Navigation")
 
-        // Navigation costs
-        var directionsCost = 0.0
-        var distanceMatrixCost = 0.0
-        var geocodingCost = 0.0
-        var mapLoadsCost = 0.0
-
-        tours.forEach { tour ->
-            directionsCost += tour.navigationCost.directionsCost
-            distanceMatrixCost += tour.navigationCost.distanceMatrixCost
-            geocodingCost += tour.navigationCost.geocodingCost
-            mapLoadsCost += tour.navigationCost.mapLoadsCost
-        }
-
-        _directionsCost.value = directionsCost
-        _distanceMatrixCost.value = distanceMatrixCost
-        _geocodingCost.value = geocodingCost
-        _mapLoadsCost.value = mapLoadsCost
-        _totalNavigationCost.value = directionsCost + distanceMatrixCost + geocodingCost + mapLoadsCost
+        _grandTotalCost.value = report.totalCostUsd
     }
 
     /**
@@ -300,7 +289,9 @@ class AdminViewModel @Inject constructor(
                 grandTotalCost = _grandTotalCost.value,
                 startDate = _startDate.value,
                 endDate = _endDate.value,
-                outputDir = outputDir
+                outputDir = outputDir,
+                usageReport = _usageReport.value,
+                usageEvents = usageReportRepository.getEvents(_startDate.value, _endDate.value)
             )
         } catch (e: Exception) {
             _errorMessage.value = "Failed to export report: ${e.message}"

@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import com.airoadtrip.domain.service.CachedNarrationService
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,7 +33,7 @@ import javax.inject.Singleton
 class OfflineTourDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val fetchWikipediaCommonsImagesUseCase: FetchWikipediaCommonsImagesUseCase,
-    private val ttsService: com.airoadtrip.domain.repository.TTSService,
+    private val narrationService: CachedNarrationService,
     private val okHttpClient: OkHttpClient
 ) {
     private val _activeDownloads = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
@@ -100,7 +101,7 @@ class OfflineTourDownloadManager @Inject constructor(
         updateProgress(tour.id, progress)
 
         try {
-            // Phase 1: Download audio files (placeholder for now)
+            // Phase 1: Cache narration text (spoken offline by on-device TTS)
             updateProgress(tour.id, progress.copy(currentPhase = DownloadPhase.DOWNLOADING_AUDIO))
             val audioFiles = downloadAudioFiles(tour) { audioProgress ->
                 updateProgress(
@@ -210,92 +211,34 @@ class OfflineTourDownloadManager @Inject constructor(
     // MARK: - Private Methods
 
     /**
-     * Downloads audio files for all POIs in tour.
+     * Makes sure every POI in the tour has a cached narration.
+     *
+     * Narration is stored as text and spoken by the free on-device TTS engine, so going
+     * offline costs at most one AI call per not-yet-narrated POI and nothing for POIs
+     * already narrated on any earlier tour. (This previously synthesized three Google
+     * Cloud TTS clips per POI that nothing played back.)
+     *
+     * @return Approximate size of the cached narration text in bytes
      */
     private suspend fun downloadAudioFiles(
         tour: Tour,
         progressHandler: (Double) -> Unit
     ): Long = withContext(Dispatchers.IO) {
-        val audioFiles = mutableListOf<CachedAudio>()
-        val totalNarrations = tour.pois.size * 3 // teaser, detailed, guidedTour per POI
-        var completed = 0
+        var totalBytes = 0L
+        var aiNarrations = 0
 
-        val audioDir = File(offlineCacheDir, "audio").apply { mkdirs() }
-
-        for (poi in tour.pois) {
-            val poiAudioDir = File(audioDir, poi.id).apply { mkdirs() }
-
-            // Generate narrations for each phase
-            val phases = listOf("approaching", "detailed", "guidedTour")
-
-            for (phase in phases) {
-                try {
-                    // Generate narration text based on phase
-                    val narrationText = generateNarrationText(poi, phase)
-
-                    // Call TTS service
-                    val ttsOptions = com.airoadtrip.domain.repository.TTSOptions(
-                        format = "mp3",
-                        speed = 1.0,
-                        pitch = 0.0
-                    )
-
-                    val ttsResult = ttsService.textToSpeech(narrationText, null, ttsOptions)
-
-                    when (ttsResult) {
-                        is com.airoadtrip.core.utils.Result.Success -> {
-                            // Cache audio to disk
-                            val audioFile = File(poiAudioDir, "${phase}.mp3")
-                            audioFile.writeBytes(ttsResult.data.audioData)
-
-                            audioFiles.add(
-                                CachedAudio(
-                                    poiId = poi.id,
-                                    phase = phase,
-                                    localPath = audioFile.absolutePath,
-                                    fileSizeBytes = ttsResult.data.audioData.size.toLong(),
-                                    duration = ttsResult.data.duration ?: 0.0
-                                )
-                            )
-
-                            Log.d(TAG, "✅ Generated $phase audio for ${poi.name} (${ttsResult.data.audioData.size} bytes)")
-                        }
-                        is com.airoadtrip.core.utils.Result.Error -> {
-                            Log.w(TAG, "⚠️ Failed to generate $phase audio for ${poi.name}: ${ttsResult.exception.message}")
-                        }
-                        is com.airoadtrip.core.utils.Result.Loading -> {
-                            // Loading state - skip
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "⚠️ Failed to generate $phase audio for ${poi.name}", e)
-                }
-
-                completed++
-                progressHandler(completed.toDouble() / totalNarrations)
+        tour.pois.forEachIndexed { index, poi ->
+            val result = narrationService.getNarration(poi)
+            if (result is com.airoadtrip.core.utils.Result.Success) {
+                val narration = result.data
+                totalBytes += (narration.summaryText.length + narration.detailText.length) * 2L
+                if (!narrationService.isLocalFallback(narration)) aiNarrations++
             }
+            progressHandler((index + 1).toDouble() / tour.pois.size)
         }
 
-        Log.d(TAG, "🎵 Generated ${audioFiles.size} audio files for ${tour.pois.size} POIs")
-        audioFiles.sumOf { it.fileSizeBytes }
-    }
-
-    /**
-     * Generates narration text for a POI based on phase.
-     */
-    private fun generateNarrationText(poi: POI, phase: String): String {
-        return when (phase) {
-            "approaching" -> {
-                "Approaching ${poi.name}. ${poi.description?.take(100) ?: ""}"
-            }
-            "detailed" -> {
-                poi.description ?: "Welcome to ${poi.name}."
-            }
-            "guidedTour" -> {
-                "Let me tell you more about ${poi.name}. ${poi.description ?: ""}"
-            }
-            else -> poi.description ?: poi.name
-        }
+        Log.d(TAG, "📝 Narration ready offline for $aiNarrations of ${tour.pois.size} POIs")
+        totalBytes
     }
 
     /**

@@ -10,8 +10,11 @@ import com.airoadtrip.data.ai.xai.XAIChoice
 import com.airoadtrip.data.ai.xai.XAIMessage
 import com.airoadtrip.data.ai.xai.XAIService
 import com.airoadtrip.data.ai.xai.XAIUsage
+import com.airoadtrip.data.db.dao.ApiResponseCacheDao
+import com.airoadtrip.domain.service.UsageTracker
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.Assert.*
@@ -22,7 +25,13 @@ import org.junit.Assert.*
 class XAIServiceTest {
 
     private val mockApi = mockk<XAIApi>()
-    private val service = XAIService(mockApi)
+
+    // Real prompt cache over an always-empty store, so every call reaches the mock API
+    private val cacheDao = mockk<ApiResponseCacheDao>(relaxed = true).also {
+        coEvery { it.get(any(), any()) } returns null
+    }
+    private val usageTracker = mockk<UsageTracker>(relaxed = true)
+    private val service = XAIService(mockApi, AICompletionCache(cacheDao, usageTracker))
 
     @Test
     fun `test generatePOITeaser with mock successful response`() = runTest {
@@ -187,6 +196,33 @@ class XAIServiceTest {
         result.onSuccess { description ->
             println("✅ Generated description: $description")
             assertTrue("Description should not be empty", description.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `successful completion is recorded in the usage ledger with its token cost`() = runTest {
+        val poi = POI(
+            id = "ledger-poi",
+            name = "Test Place",
+            location = Location(41.0, -87.0),
+            category = POICategory.PARK
+        )
+        coEvery { mockApi.createChatCompletion(any()) } returns XAIChatResponse(
+            id = "id",
+            objectType = "chat.completion",
+            created = 0,
+            model = "grok-4-0709",
+            choices = listOf(XAIChoice(0, XAIMessage("assistant", "A description."), "stop")),
+            usage = XAIUsage(promptTokens = 1000, completionTokens = 500, totalTokens = 1500)
+        )
+
+        service.generatePOIDescription(poi)
+
+        // grok-4 list price: $3/M input + $15/M output = 0.003 + 0.0075
+        verify {
+            usageTracker.record(match {
+                !it.cacheHit && it.poiId == "ledger-poi" && kotlin.math.abs(it.costUsd - 0.0105) < 1e-9
+            })
         }
     }
 }

@@ -13,6 +13,7 @@ import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import com.airoadtrip.domain.service.UsageTracker
 import javax.inject.Singleton
 
 /**
@@ -51,7 +52,8 @@ object TTSModule {
     @Provides
     @Singleton
     fun provideTTSService(
-        googleTTSApi: GoogleTTSApi
+        googleTTSApi: GoogleTTSApi,
+        usageTracker: UsageTracker
     ): TTSService {
         return when (ServiceProviderConfig.getCurrentTTSProvider()) {
             ServiceProviderConfig.TTSProvider.GOOGLE_CLOUD -> {
@@ -59,7 +61,7 @@ object TTSModule {
                 require(apiKey.isNotBlank()) {
                     "Google Cloud API key is required. Please add GOOGLE_CLOUD_API_KEY to gradle.properties"
                 }
-                GoogleTTSService(googleTTSApi, apiKey)
+                GoogleTTSService(googleTTSApi, apiKey, usageTracker)
             }
             ServiceProviderConfig.TTSProvider.OPENAI -> {
                 // TODO: Implement OpenAI TTS when needed

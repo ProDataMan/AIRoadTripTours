@@ -73,6 +73,7 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
 
             // Send broadcast to notify tour playback manager
             val narrationIntent = Intent(ACTION_GEOFENCE_NARRATION_TRIGGER).apply {
+                setPackage(context.packageName) // Deliver only to this app's receiver
                 putExtra(EXTRA_POI_ID, poiId)
                 putExtra(EXTRA_ZONE_TYPE, zoneType)
                 putExtra(EXTRA_TRANSITION_TYPE, "enter")
@@ -99,6 +100,7 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
 
             // Send broadcast for exit events
             val narrationIntent = Intent(ACTION_GEOFENCE_NARRATION_TRIGGER).apply {
+                setPackage(context.packageName) // Deliver only to this app's receiver
                 putExtra(EXTRA_POI_ID, poiId)
                 putExtra(EXTRA_ZONE_TYPE, zoneType)
                 putExtra(EXTRA_TRANSITION_TYPE, "exit")
@@ -126,6 +128,7 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
             // Only trigger dwell actions for arrival zone
             if (zoneType == "arrival") {
                 val narrationIntent = Intent(ACTION_GEOFENCE_NARRATION_TRIGGER).apply {
+                setPackage(context.packageName) // Deliver only to this app's receiver
                     putExtra(EXTRA_POI_ID, poiId)
                     putExtra(EXTRA_ZONE_TYPE, zoneType)
                     putExtra(EXTRA_TRANSITION_TYPE, "dwell")

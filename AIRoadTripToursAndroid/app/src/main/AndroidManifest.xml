@@ -58,13 +58,6 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <!-- Tour Location Tracking Service -->
-        <service
-            android:name="com.airoadtrip.data.service.TourLocationTrackingService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="location" />
-
         <!-- Geofence Broadcast Receiver -->
         <receiver
             android:name="com.airoadtrip.data.service.GeofenceBroadcastReceiver"

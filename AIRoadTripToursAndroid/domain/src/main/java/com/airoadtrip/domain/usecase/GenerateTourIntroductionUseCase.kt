@@ -5,6 +5,7 @@ import com.airoadtrip.core.utils.Result
 import com.airoadtrip.domain.model.TourIntroduction
 import com.airoadtrip.domain.model.POIIntroNarration
 import com.airoadtrip.domain.repository.AIService
+import com.airoadtrip.domain.service.CachedNarrationService
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -12,10 +13,14 @@ import javax.inject.Inject
 
 /**
  * Use case for generating tour introduction narration.
- * Uses AI service to generate summaries for each POI and overall tour introduction.
+ *
+ * Cost: one AI call for the welcome (prompt-cached, so replaying a tour is free) plus,
+ * per POI, the cached POI narration - the same text used later while driving, so a
+ * POI is only ever paid for once across introductions, tours and users.
  */
 class GenerateTourIntroductionUseCase @Inject constructor(
-    private val aiService: AIService
+    private val aiService: AIService,
+    private val narrationService: CachedNarrationService
 ) {
     suspend operator fun invoke(
         tour: Tour
@@ -36,20 +41,17 @@ class GenerateTourIntroductionUseCase @Inject constructor(
             }
         )
 
-        // Generate AI summaries for each POI in parallel
+        // Use each POI's cached narration summary (generated at most once per POI)
         val poiNarrations = tour.pois.mapIndexed { index, poi ->
             async {
-                val narration = aiService.generatePOITeaser(poi, maxLength = 200).fold(
-                    onSuccess = {
-                        android.util.Log.d("TourIntro", "✅ AI generated narration for ${poi.name}")
-                        it
-                    },
-                    onFailure = { error ->
-                        aiFailureCount++
-                        android.util.Log.e("TourIntro", "❌ AI failed for ${poi.name}: ${error.message}")
-                        generateLocalPOISummary(poi)
-                    }
-                )
+                val cached = (narrationService.getNarration(poi) as? Result.Success)?.data
+                val narration = if (cached != null && !narrationService.isLocalFallback(cached)) {
+                    cached.summaryText
+                } else {
+                    aiFailureCount++
+                    android.util.Log.e("TourIntro", "❌ AI narration unavailable for ${poi.name}")
+                    generateLocalPOISummary(poi)
+                }
 
                 // Prepend POI name to narration so it's spoken first
                 val fullNarration = "${poi.name}. $narration"

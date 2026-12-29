@@ -192,6 +192,38 @@ fun TourScreen(
                 )
             }
 
+            // Tour complete
+            if (uiState.isTourComplete) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Tour complete!",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "${uiState.tourProgress.narratedPois} of ${uiState.tourProgress.totalPois} stops narrated. Saved to your tour history.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(
+                            onClick = {
+                                viewModel.stopTour()
+                                onBack()
+                            },
+                            modifier = Modifier.padding(top = 8.dp)
+                        ) {
+                            Text("Finish")
+                        }
+                    }
+                }
+            }
+
             // Narration card
             uiState.currentNarration?.let { narration ->
                 NarrationCard(
@@ -301,7 +333,7 @@ private fun SessionInfoCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "POI: ${session.poiId}",  // TODO: Fetch POI name from repository
+                text = session.poi.name,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -483,12 +515,9 @@ private fun TourControlsBottomBar(
                     )
                 }
 
-                // Want more button (contextual)
-                // TODO: Implement want more feature when teaser functionality is added
-                /*
-                if (uiState.currentNarration?.teaserPlayed == true &&
-                    uiState.currentNarration?.userWantsMore == false
-                ) {
+                // Want more buttons while a teaser is playing (detail plays automatically
+                // as the POI gets closer unless declined)
+                if (uiState.currentNarration?.isTeaser == true) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { onWantsMore(false) }) {
                             Text("No Thanks")
@@ -498,7 +527,6 @@ private fun TourControlsBottomBar(
                         }
                     }
                 }
-                */
             }
         }
     }
@@ -512,7 +540,7 @@ private fun StopTourDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Stop Tour?") },
-        text = { Text("Are you sure you want to stop the current tour? Your progress will be lost.") },
+        text = { Text("Stop the current tour? It will be saved to your tour history as not completed.") },
         confirmButton = {
             Button(
                 onClick = onConfirm,

@@ -35,6 +35,7 @@ fun TourDetailsScreen(
     tourId: String,
     onNavigateBack: () -> Unit,
     onStartTour: () -> Unit,
+    onListenNow: () -> Unit = {},
     viewModel: TourDetailsViewModel = hiltViewModel()
 ) {
     val tour by viewModel.tour.collectAsState()
@@ -68,7 +69,8 @@ fun TourDetailsScreen(
                 tour != null -> {
                     TourDetailsContent(
                         tour = tour!!,
-                        onStartTour = onStartTour
+                        onStartTour = onStartTour,
+                        onListenNow = onListenNow
                     )
                 }
                 else -> {
@@ -101,7 +103,8 @@ fun TourDetailsScreen(
 @Composable
 private fun TourDetailsContent(
     tour: Tour,
-    onStartTour: () -> Unit
+    onStartTour: () -> Unit,
+    onListenNow: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize()
@@ -148,6 +151,22 @@ private fun TourDetailsContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Start Tour", style = MaterialTheme.typography.titleMedium)
+                }
+
+                // Hear every stop now, in order, without driving
+                OutlinedButton(
+                    onClick = onListenNow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Headphones,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Listen Now")
                 }
             }
         }

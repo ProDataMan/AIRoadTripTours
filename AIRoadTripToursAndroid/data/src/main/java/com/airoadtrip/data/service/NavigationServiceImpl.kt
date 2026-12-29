@@ -14,6 +14,12 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import com.airoadtrip.core.models.APIService
+import com.airoadtrip.core.models.APIServicePricing
+import com.airoadtrip.core.models.ApiUsageEvent
+import com.airoadtrip.core.models.UsageOperation
+import com.airoadtrip.data.BuildConfig
+import com.airoadtrip.domain.service.UsageTracker
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,8 +31,20 @@ import javax.inject.Singleton
 @Singleton
 class NavigationServiceImpl @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val usageTracker: UsageTracker
 ) : NavigationService {
+
+    /**
+     * Short-lived route cache. Routes depend on traffic, so entries expire quickly, but
+     * re-entering the tour screen or retrying from the same spot shouldn't pay again.
+     */
+    private data class CachedRoute(val route: RouteInfo, val fetchedAt: Long)
+
+    private val routeCache = object : LinkedHashMap<String, CachedRoute>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedRoute>?): Boolean =
+            size > MAX_CACHED_ROUTES
+    }
 
     override suspend fun navigateTo(
         poi: POI,
@@ -117,6 +135,24 @@ class NavigationServiceImpl @Inject constructor(
             val destination = "${to.latitude},${to.longitude}"
             val mode = travelMode.toDirectionsApiMode()
 
+            // ~100 m precision: same start/end point within a few minutes reuses the route
+            val cacheKey = "${"%.3f".format(from.latitude)},${"%.3f".format(from.longitude)}->" +
+                "${"%.3f".format(to.latitude)},${"%.3f".format(to.longitude)}:$mode"
+            synchronized(routeCache) { routeCache[cacheKey] }
+                ?.takeIf { System.currentTimeMillis() - it.fetchedAt < ROUTE_CACHE_TTL_MILLIS }
+                ?.let { cached ->
+                    usageTracker.record(
+                        ApiUsageEvent(
+                            service = APIService.DIRECTIONS_API,
+                            operation = UsageOperation.DIRECTIONS,
+                            cacheHit = true,
+                            savedUsd = APIServicePricing.GoogleMaps.DIRECTIONS_PER_REQUEST,
+                            detail = UsageOperation.CACHE_DIRECTIONS
+                        )
+                    )
+                    return@withContext Result.Success(cached.route)
+                }
+
             // Build Directions API URL
             val url = buildDirectionsApiUrl(origin, destination, mode)
 
@@ -138,6 +174,9 @@ class NavigationServiceImpl @Inject constructor(
                 )
 
             val routeInfo = parseDirectionsResponse(responseBody)
+            synchronized(routeCache) {
+                routeCache[cacheKey] = CachedRoute(routeInfo, System.currentTimeMillis())
+            }
             Result.Success(routeInfo)
 
         } catch (e: Exception) {
@@ -220,8 +259,6 @@ class NavigationServiceImpl @Inject constructor(
         destination: String,
         mode: String
     ): String {
-        // Note: In production, the API key should be stored securely
-        // For now, using the same key from gradle.properties
         return "https://maps.googleapis.com/maps/api/directions/json" +
                 "?origin=$origin" +
                 "&destination=$destination" +
@@ -313,6 +350,8 @@ class NavigationServiceImpl @Inject constructor(
 
     companion object {
         private const val TAG = "NavigationService"
-        private const val GOOGLE_API_KEY = "AIzaSyAC7c88eibag7ulCAc4z1n1OZ5AJYiS_aM"
+        private val GOOGLE_API_KEY = BuildConfig.GOOGLE_PLACES_API_KEY
+        private const val ROUTE_CACHE_TTL_MILLIS = 10 * 60 * 1000L
+        private const val MAX_CACHED_ROUTES = 50
     }
 }

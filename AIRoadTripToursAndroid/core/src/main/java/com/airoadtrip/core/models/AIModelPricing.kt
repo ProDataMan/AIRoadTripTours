@@ -3,8 +3,9 @@ package com.airoadtrip.core.models
 /**
  * Pricing configuration for AI models used in narration generation.
  *
- * Prices are in USD per million tokens (input/output).
- * Based on xAI pricing as of 2025.
+ * Prices are in USD per million tokens (input/output). These are list prices and
+ * must be checked against https://console.x.ai and https://openai.com/api/pricing
+ * whenever a provider changes its rates - every cost report is computed from this table.
  */
 data class AIModelPricing(
     val modelName: String,
@@ -21,33 +22,51 @@ data class AIModelPricing(
     }
 
     companion object {
+        /** Date the prices below were last checked against the provider price pages. */
+        const val PRICES_LAST_VERIFIED = "2025-07"
+
         /**
-         * Standard pricing configurations for xAI models.
+         * Standard pricing configurations.
+         *
+         * Providers return dated model names (e.g. "grok-4-0709"), so lookups match the
+         * longest key that prefixes the returned name.
          */
         val MODELS = mapOf(
-            "grok-beta" to AIModelPricing(
-                modelName = "grok-beta",
-                inputPricePerMillionTokens = 5.00,  // $5 per 1M input tokens
-                outputPricePerMillionTokens = 15.00 // $15 per 1M output tokens
-            ),
-            "grok-2-latest" to AIModelPricing(
-                modelName = "grok-2-latest",
-                inputPricePerMillionTokens = 5.00,
-                outputPricePerMillionTokens = 15.00
-            ),
-            "grok-2-1212" to AIModelPricing(
-                modelName = "grok-2-1212",
-                inputPricePerMillionTokens = 2.00,  // Cheaper model
-                outputPricePerMillionTokens = 10.00
-            )
+            // xAI
+            "grok-4" to AIModelPricing("grok-4", 3.00, 15.00),
+            "grok-3" to AIModelPricing("grok-3", 3.00, 15.00),
+            "grok-3-mini" to AIModelPricing("grok-3-mini", 0.30, 0.50),
+            "grok-beta" to AIModelPricing("grok-beta", 5.00, 15.00),
+            "grok-2-latest" to AIModelPricing("grok-2-latest", 5.00, 15.00),
+            "grok-2-1212" to AIModelPricing("grok-2-1212", 2.00, 10.00),
+            // OpenAI
+            "gpt-4" to AIModelPricing("gpt-4", 30.00, 60.00),
+            "gpt-4o" to AIModelPricing("gpt-4o", 2.50, 10.00),
+            "gpt-4o-mini" to AIModelPricing("gpt-4o-mini", 0.15, 0.60)
         )
 
         /**
-         * Gets pricing for a specific model, returns grok-beta pricing as default.
+         * Pricing used when a model is not in [MODELS]. Deliberately the most expensive
+         * xAI rate so unknown models are over- rather than under-reported.
+         */
+        val UNKNOWN_MODEL_PRICING = AIModelPricing("unknown", 5.00, 15.00)
+
+        /**
+         * Gets pricing for a specific model, matching dated variants by prefix.
          */
         fun getPricing(modelName: String): AIModelPricing {
-            return MODELS[modelName] ?: MODELS["grok-beta"]!!
+            MODELS[modelName]?.let { return it }
+            return MODELS.entries
+                .filter { modelName.startsWith(it.key) }
+                .maxByOrNull { it.key.length }
+                ?.value
+                ?: UNKNOWN_MODEL_PRICING
         }
+
+        /**
+         * Whether a model has a known price (false means costs for it are estimates).
+         */
+        fun isKnownModel(modelName: String): Boolean = getPricing(modelName) !== UNKNOWN_MODEL_PRICING
     }
 }
 

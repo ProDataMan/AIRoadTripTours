@@ -7,9 +7,11 @@ import com.airoadtrip.core.utils.Result
 import com.airoadtrip.data.api.*
 import com.airoadtrip.data.api.dto.*
 import com.airoadtrip.data.cache.MemoryCache
+import com.airoadtrip.data.db.dao.ApiResponseCacheDao
 import com.airoadtrip.data.db.dao.POIDao
 import com.airoadtrip.data.db.entity.POIEntity
 import com.airoadtrip.domain.repository.CacheStrategy
+import com.airoadtrip.domain.service.UsageTracker
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -30,6 +32,8 @@ class POIRepositoryTest {
     private lateinit var poiDao: POIDao
     private lateinit var memoryCache: MemoryCache
     private lateinit var enrichPOIDescriptionUseCase: com.airoadtrip.domain.usecase.EnrichPOIDescriptionUseCase
+    private lateinit var responseCacheDao: ApiResponseCacheDao
+    private lateinit var usageTracker: UsageTracker
     private lateinit var fetchWikipediaCommonsImagesUseCase: com.airoadtrip.data.usecase.FetchWikipediaCommonsImagesUseCase
 
     private val testLocation = Location(latitude = 37.7749, longitude = -122.4194)
@@ -51,7 +55,11 @@ class POIRepositoryTest {
         placesApi = mockk()
         poiDao = mockk()
         memoryCache = mockk(relaxed = true)
-        enrichPOIDescriptionUseCase = mockk(relaxed = true)
+        enrichPOIDescriptionUseCase = mockk()
+        coEvery { enrichPOIDescriptionUseCase(any()) } answers { firstArg() }
+        responseCacheDao = mockk(relaxed = true)
+        coEvery { responseCacheDao.get(any(), any()) } returns null
+        usageTracker = mockk(relaxed = true)
         fetchWikipediaCommonsImagesUseCase = mockk(relaxed = true)
 
         repository = POIRepositoryImpl(
@@ -62,7 +70,9 @@ class POIRepositoryTest {
             poiDao = poiDao,
             memoryCache = memoryCache,
             enrichPOIDescriptionUseCase = enrichPOIDescriptionUseCase,
-            fetchWikipediaCommonsImagesUseCase = fetchWikipediaCommonsImagesUseCase
+            fetchWikipediaCommonsImagesUseCase = fetchWikipediaCommonsImagesUseCase,
+            responseCacheDao = responseCacheDao,
+            usageTracker = usageTracker
         )
     }
 
@@ -73,34 +83,31 @@ class POIRepositoryTest {
 
     @Test
     fun `getPOIsNear returns cached data when using CacheFirst strategy and cache hit`() = runTest {
-        // Arrange
-        val cachedPOIs = listOf(testPOI)
-        val cacheKey = "pois:location:37.7749:-122.4194:5000"
-
-        every { memoryCache.get<List<POI>>(cacheKey) } returns cachedPOIs
+        // Arrange: every per-category search is already in the memory cache
+        every { memoryCache.get<List<POI>>(any()) } returns listOf(testPOI)
 
         // Act
         val result = repository.getPOIsNear(
             location = testLocation,
             radius = 5000,
-            category = null,
+            categories = null,
             strategy = CacheStrategy.CacheFirst
         )
 
-        // Assert
+        // Assert: served from cache, nothing paid for, cache hits recorded as savings
         assertTrue(result is Result.Success)
-        assertEquals(cachedPOIs, (result as Result.Success<List<POI>>).data)
-        verify(exactly = 1) { memoryCache.get<List<POI>>(cacheKey) }
+        val pois = (result as Result.Success<List<POI>>).data
+        assertEquals(listOf(testPOI.id), pois.map { it.id })
+        coVerify(exactly = 0) { placesApi.searchNearby(any(), any(), any(), any()) }
         coVerify(exactly = 0) { wikipediaApi.searchNearby(coordinates = any(), radius = any(), limit = any()) }
+        verify(atLeast = 1) { usageTracker.record(match { it.cacheHit && it.savedUsd > 0 }) }
     }
 
     @Test
     fun `getPOIsNear fetches from network when cache miss`() = runTest {
         // Arrange
-        val cacheKey = "pois:location:37.7749:-122.4194:5000"
-
-        every { memoryCache.get<List<POI>>(cacheKey) } returns null
-        coEvery { poiDao.getInBounds(any(), any(), any(), any()) } returns emptyList()
+        every { memoryCache.get<List<POI>>(any()) } returns null
+        coEvery { poiDao.getById(any()) } returns null
 
         val wikiResponse = WikipediaSearchResponse(
             query = WikipediaQuery(
@@ -151,19 +158,19 @@ class POIRepositoryTest {
         val result = repository.getPOIsNear(
             location = testLocation,
             radius = 5000,
-            category = null,
+            categories = null,
             strategy = CacheStrategy.CacheFirst
         )
 
-        // Assert
+        // Assert: results fetched, then cached per search (including empty results)
         assertTrue(result is Result.Success)
         val pois = (result as Result.Success<List<POI>>).data
         assertTrue(pois.isNotEmpty())
         assertEquals("Golden Gate Bridge", pois.first().name)
 
-        verify { memoryCache.put(cacheKey, any()) }
         coVerify { wikipediaApi.searchNearby(coordinates = any(), radius = any(), limit = any()) }
         coVerify { poiDao.insertAll(any()) }
+        coVerify(atLeast = 1) { responseCacheDao.put(any()) }
     }
 
     @Test
@@ -248,12 +255,13 @@ class POIRepositoryTest {
             status = "ZERO_RESULTS"
         )
         coEvery { poiDao.insertAll(any()) } just Runs
+        coEvery { poiDao.getById(any()) } returns null
 
         // Act
         val result = repository.getPOIsNear(
             location = testLocation,
             radius = 5000,
-            category = null,
+            categories = null,
             strategy = CacheStrategy.NetworkOnly
         )
 

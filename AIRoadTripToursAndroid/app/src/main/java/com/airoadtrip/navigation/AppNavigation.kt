@@ -29,7 +29,11 @@ sealed class Screen(val route: String) {
     }
     object TourIntroduction : Screen("tour_introduction")
     object Tour : Screen("tour")
-    object AudioTour : Screen("audio_tour")
+    object AudioTour : Screen("audio_tour/{tourId}") {
+        fun createRoute(tourId: String) = "audio_tour/$tourId"
+    }
+    object VehicleManager : Screen("vehicles")
+    object OfflineDownloads : Screen("offline_downloads")
     object Profile : Screen("profile")
     object Settings : Screen("settings")
     object TourHistory : Screen("tour_history")
@@ -161,6 +165,9 @@ fun AppNavigation(
                     // We need to set it as tourToStart and navigate to introduction
                     discoverViewModel.loadAndStartTour(tourId)
                     navController.navigate(Screen.TourIntroduction.route)
+                },
+                onListenNow = {
+                    navController.navigate(Screen.AudioTour.createRoute(tourId))
                 }
             )
         }
@@ -215,8 +222,38 @@ fun AppNavigation(
             )
         }
 
-        composable(Screen.AudioTour.route) {
-            AudioTourScreen()
+        composable(
+            route = Screen.AudioTour.route,
+            arguments = listOf(
+                navArgument("tourId") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            AudioTourScreen(
+                tourId = backStackEntry.arguments?.getString("tourId"),
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.VehicleManager.route) {
+            VehicleManagerScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.OfflineDownloads.route) {
+            val viewModel: com.airoadtrip.ui.viewmodels.OfflineDownloadsViewModel = hiltViewModel()
+            val tours by viewModel.tours.collectAsState()
+            val isNetworkAvailable by viewModel.isNetworkAvailable.collectAsState()
+
+            OfflineDownloadsScreen(
+                activeDownloads = viewModel.activeDownloads,
+                availableTours = tours,
+                isNetworkAvailable = isNetworkAvailable,
+                onDownloadTour = { tour -> viewModel.download(tour) },
+                onCancelDownload = { tourId -> viewModel.cancel(tourId) },
+                onDeletePackage = { tourId -> viewModel.delete(tourId) },
+                onNavigateBack = { navController.popBackStack() }
+            )
         }
 
         composable(Screen.Profile.route) {
@@ -233,6 +270,12 @@ fun AppNavigation(
                 },
                 onNavigateToAdminAnalytics = {
                     navController.navigate(Screen.AdminAnalytics.route)
+                },
+                onNavigateToVehicles = {
+                    navController.navigate(Screen.VehicleManager.route)
+                },
+                onNavigateToOfflineDownloads = {
+                    navController.navigate(Screen.OfflineDownloads.route)
                 }
             )
         }
@@ -308,6 +351,9 @@ fun AppNavigation(
             // Cost monitoring
             val costAlerts by viewModel.costAlerts.collectAsState()
 
+            // Ledger breakdowns
+            val usageReport by viewModel.usageReport.collectAsState()
+
             // File sharing
             val context = androidx.compose.ui.platform.LocalContext.current
             val scope = rememberCoroutineScope()
@@ -355,6 +401,7 @@ fun AppNavigation(
                         }
                     }
                 },
+                usageReport = usageReport,
                 onNavigateBack = { navController.popBackStack() },
                 onRefresh = { viewModel.loadAllAnalytics() }
             )
