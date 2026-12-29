@@ -75,3 +75,22 @@ This needs JDK 17 and Android SDK 34. A cloud workspace without the SDK cannot v
 ## 9. Keep docs truthful
 
 When you finish a feature, update README.md (features and status), CONTEXT.md (architecture, services and doc status) and HANDOFF.md (log). Do not add a new root-level `*_COMPLETE.md` or session-log file. That history belongs in the HANDOFF.md log.
+
+## 10. Test Drive A→B
+
+1. Run the app (simulator or device) and open the **Drive** tab.
+2. Enter a start (or leave it blank to use the current location) and a destination, for example *Palace of Fine Arts, San Francisco* → *Sausalito*. Tap **Find what I'll see**.
+3. Check the list: sights appear in route order, with mile marker, left/right and distance off the road. Each row shows "Writing story…" until the story is saved.
+4. Tap a sight to preview its intro, story, community and outro narration.
+5. Choose a speed, tap **Simulate the drive**, then use **Skip ahead to the next sight** to hear each one without waiting through the whole drive.
+6. Real drive: **Start real drive (GPS)** with the phone mounted. A passenger should handle the phone.
+
+Tuning knobs: `RoadsideVisibility.default` (how far each kind of place can be seen), `DriveByTourPlanner.plan(minimumSpacingMeters:maximumStops:)`, `DriveByScheduler.leadTimeSeconds` (when the intro starts) and `StandardNarrationProvider.targetWords`. Saved stories live in Application Support at `DriveBy/standard-narrations.json`. Delete that file to force them to be rewritten.
+
+## 11. Read CI results without the Actions UI
+
+```sh
+SHA=$(git rev-parse HEAD)
+gh api repos/ProDataMan/AIRoadTripTours/commits/$SHA/check-runs --jq '.check_runs[] | [.id,.status,.conclusion] | @tsv'
+gh api repos/ProDataMan/AIRoadTripTours/check-runs/<id>/annotations --jq '.[].message'   # compiler errors and test totals
+```

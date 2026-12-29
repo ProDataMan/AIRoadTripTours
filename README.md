@@ -10,6 +10,7 @@ AI-powered guided audio tours for road trippers and Sunday drivers. The app lear
 
 | Area | What it does | iOS | Android |
 |---|---|:-:|:-:|
+| **Drive A→B** (new) | Enter a start and destination to see every sight visible from the road, in order, with its mile marker and side. Narration has three parts: a live intro ("Antoine, look to your left… in about 30 seconds"), a saved reusable story, then a live outro that sets up the next sight. Simulated or GPS drive. | ✅ | ❌ |
 | Onboarding & profile | Interests, preferences, vehicles, 90-day trial and premium flags | ✅ | ✅ (no separate edit-profile or preferences screens) |
 | POI discovery | Search, interest filtering, MapKit / Google Places, Wikipedia and Commons enrichment, Yelp images | ✅ | ✅ |
 | Tour planning | Interest-based selection, route-based tours, route optimisation, tour introduction | ✅ | ✅ |
@@ -57,6 +58,8 @@ Fill in `XAI_API_KEY`, `GOOGLE_PLACES_API_KEY` and `GOOGLE_CLOUD_API_KEY` (plus 
 
 ### iOS (macOS with Xcode 26.x)
 
+On every push, CI (`.github/workflows/ios-ci.yml`, macOS 26 runner) runs the package tests on an iPhone simulator and builds the app.
+
 ```sh
 swift test --no-parallel                  # package tests
 open AIRoadTripToursIOSApp.xcodeproj      # pick an iPhone simulator, ⌘R
@@ -83,9 +86,9 @@ This repo is set up so that Claude, ChatGPT/Codex, Grok or a person can pick up 
 
 ## Roadmap
 
-1. Re-establish a verified baseline on Mac and Android (see HANDOFF.md).
+1. Road-test Drive A→B on a device. Re-establish an Android baseline (see HANDOFF.md).
 2. Close the Android gaps: range calculator, real marketplace data, Android Auto.
-3. Backend (Phase 5): accounts, sync, a shared community and marketplace, server-side AI proxying so API keys leave the client. See [PHASE_5_BACKEND.md](PHASE_5_BACKEND.md) and [ProjectRequirements/05_SERVER_ARCHITECTURE.md](ProjectRequirements/05_SERVER_ARCHITECTURE.md).
+3. Backend (Phase 5): accounts, sync, a **shared narration cache** (each place's story written once for all users), community details with XP and moderators ([design](docs/features/COMMUNITY_DETAILS.md)), and server-side AI proxying so API keys leave the client. See [PHASE_5_BACKEND.md](PHASE_5_BACKEND.md) and [ProjectRequirements/05_SERVER_ARCHITECTURE.md](ProjectRequirements/05_SERVER_ARCHITECTURE.md).
 4. Beta (TestFlight / Play internal testing), then store release. More ideas: [FUTURE_FEATURES.md](FUTURE_FEATURES.md).
 
 ## License
