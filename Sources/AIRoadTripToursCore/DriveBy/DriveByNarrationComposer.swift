@@ -108,13 +108,18 @@ public enum DriveByNarrationComposer {
     /// "Here's a detail from fellow traveler Maria: …" Kept separate from the saved story, so
     /// details can be added, edited or withdrawn without rewriting the story.
     public static func community(_ details: [CommunityDetail]) -> String {
+        communitySegments(details).joined(separator: " ")
+    }
+
+    /// The same text, one entry per detail, so each can be played and flagged on its own.
+    public static func communitySegments(_ details: [CommunityDetail]) -> [String] {
         details.prefix(maximumCommunityDetails).enumerated().map { index, detail in
             let text = detail.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let credit = detail.contributorName.map { "fellow traveler \($0)" } ?? "a fellow traveler"
             return index == 0
                 ? "Here's a detail from \(credit): \(text)"
                 : "And from \(credit): \(text)"
-        }.joined(separator: " ")
+        }
     }
 
     /// "Antoine, look to your left. Coming up in about 30 seconds is the Palace of Fine Arts.

@@ -37,6 +37,11 @@ public final class DriveTourSession {
     public private(set) var carLocation: GeoLocation?
     public private(set) var alongMeters: Double = 0
     public private(set) var nowPlaying: NowPlaying?
+    /// What "That's wrong" refers to: the last story or community detail heard. Nil when there's nothing to flag.
+    public private(set) var flagTarget: NarrationFlagTarget?
+    /// The flag that can still be undone.
+    public private(set) var undoableFlag: NarrationFlag?
+    public private(set) var flags = DriveTourSession.loadFlags()
     public private(set) var narratedStopIDs: [UUID] = []
     public private(set) var missedStopIDs: Set<UUID> = []
     public private(set) var isOffRoute = false
@@ -55,6 +60,9 @@ public final class DriveTourSession {
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var narrationTask: Task<Void, Never>?
     @ObservationIgnored private var isNarrating = false
+    @ObservationIgnored private var flagTargetExpiry: Task<Void, Never>?
+    @ObservationIgnored private var undoExpiry: Task<Void, Never>?
+    @ObservationIgnored private var isSendingReports = false
     @ObservationIgnored private var segmentHint: Int?
     @ObservationIgnored private var currentSpeed: Double = 0
 
@@ -253,6 +261,9 @@ public final class DriveTourSession {
 
     private func narrate(stopIndex: Int, in plan: DriveByTourPlan, isPreview: Bool) {
         isNarrating = true
+        // A new sight: a tap must not flag the previous one.
+        flagTargetExpiry?.cancel()
+        flagTarget = nil
         let stop = plan.stops[stopIndex]
         let provider = self.provider
 
@@ -263,6 +274,8 @@ public final class DriveTourSession {
                 community = (try? await CentralAPIClient.shared.narrationDetails(for: stop.poi)) ?? []
             }
             guard let self, !Task.isCancelled else { return }
+            community.removeAll { self.flags.isMuted(detailID: $0.id) }
+            let details = community.map { DriveByNarrationComposer.CommunityDetail(text: $0.text, contributorName: $0.contributorName) }
             self.narrationSources[stop.id] = standard.source
 
             // Recompute timing now: fetching the story may have taken a moment.
@@ -302,18 +315,25 @@ public final class DriveTourSession {
             let script = DriveByNarrationComposer.script(
                 poiName: stop.poi.name,
                 standardText: standard.text,
-                communityDetails: community.map { .init(text: $0.text, contributorName: $0.contributorName) },
+                communityDetails: details,
                 context: context
             )
 
-            let parts: [(label: String, text: String)] = [
-                ("Intro", script.intro),
-                ("Story", script.standard),
-                ("Community", script.community),
-                ("Outro", script.outro),
+            // Each community detail plays on its own, so "That's wrong" knows which one was meant.
+            var parts: [(label: String, text: String, flag: NarrationFlagTarget?)] = [
+                ("Intro", script.intro, nil),
+                ("Story", script.standard, NarrationFlagTarget(stop: stop, kind: .story, text: script.standard)),
             ]
+            for (detail, text) in zip(community, DriveByNarrationComposer.communitySegments(details)) {
+                let kind = NarrationFlagTarget.Kind.detail(id: detail.id, contributorName: detail.contributorName)
+                parts.append(("Community", text, NarrationFlagTarget(stop: stop, kind: kind, text: detail.text)))
+            }
+            parts.append(("Outro", script.outro, nil))
+            let canFlag = CentralAPIClient.Settings.isConfigured && CentralAPIClient.Settings.hasToken
+
             for part in parts where !part.text.isEmpty {
                 if Task.isCancelled { break }
+                if canFlag, let target = part.flag { self.flagTarget = target }
                 self.nowPlaying = NowPlaying(stopName: stop.poi.name, part: part.label, text: part.text)
                 let narration = Narration(
                     poiId: stop.poi.id,
@@ -330,19 +350,100 @@ public final class DriveTourSession {
                 if part.label == "Story" {
                     await provider.recordPlayback(of: standard)
                 }
-                if part.label == "Community", !isPreview {
-                    for detail in community.prefix(DriveByNarrationComposer.maximumCommunityDetails) {
-                        await CentralAPIClient.shared.recordDetailPlayed(id: detail.id)
-                    }
+                if case .detail(let id, _) = part.flag?.kind, !isPreview {
+                    await CentralAPIClient.shared.recordDetailPlayed(id: id)
                 }
             }
 
             if !isPreview, !self.narratedStopIDs.contains(stop.id) {
                 self.narratedStopIDs.append(stop.id)
             }
+            // A cancelled narration was already cleaned up, and another one may be playing by now.
+            guard !Task.isCancelled else { return }
             self.nowPlaying = nil
             self.isNarrating = false
+            self.expireFlagTarget()
+            await self.sendFlagReports()
         }
+    }
+
+    // MARK: - "That's wrong"
+
+    /// How long the button stays after the narration ends.
+    private static let flagSecondsAfterNarration: Double = 15
+    private static let flagsKey = "driveTour.narrationFlags"
+
+    /// Stories the listener flagged and hasn't corrected or dismissed.
+    public var flaggedStories: [NarrationFlag] {
+        // Reading `undoableFlag` refreshes the list when the undo time ends.
+        flags.stories(at: Date()).filter { $0.id != undoableFlag?.id }
+    }
+
+    /// Flags the last story or community detail heard. Narration keeps playing.
+    public func flagCurrent() {
+        guard let target = flagTarget, let flag = flags.flag(target, at: Date()) else { return }
+        saveFlags()
+        undoableFlag = flag
+        undoExpiry?.cancel()
+        undoExpiry = Task { [weak self] in
+            // A little longer than the undo time, so the flag counts as settled.
+            try? await Task.sleep(for: .seconds(NarrationFlagList.undoSeconds + 0.1))
+            guard let self, !Task.isCancelled else { return }
+            self.undoableFlag = nil
+            await self.sendFlagReports()
+        }
+    }
+
+    public func undoFlag() {
+        guard let flag = undoableFlag else { return }
+        undoExpiry?.cancel()
+        undoableFlag = nil
+        flags.undo(flag.id)
+        saveFlags()
+    }
+
+    /// Removes a flagged story after a correction was sent, or because the listener dismissed it.
+    public func removeFlag(_ flag: NarrationFlag) {
+        flags.remove(flag.id)
+        saveFlags()
+    }
+
+    /// Sends reports that are due. Without a signal they stay for the next try.
+    public func sendFlagReports() async {
+        guard !isSendingReports, CentralAPIClient.Settings.isConfigured, CentralAPIClient.Settings.hasToken else { return }
+        isSendingReports = true
+        defer { isSendingReports = false }
+        for flag in flags.reportsToSend(at: Date()) {
+            guard case .detail(let id, _) = flag.target.kind else { continue }
+            do {
+                try await CentralAPIClient.shared.reportDetail(id: id, reason: "Flagged while listening")
+            } catch CentralAPIClient.ClientError.server(let code, _) where (400..<500).contains(code) && ![401, 408, 429].contains(code) {
+                // Refused for good, for example because the detail was removed. Don't try again.
+            } catch {
+                return
+            }
+            flags.markReported(flag.id, at: Date())
+            saveFlags()
+        }
+    }
+
+    private func expireFlagTarget() {
+        flagTargetExpiry?.cancel()
+        flagTargetExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.flagSecondsAfterNarration))
+            guard !Task.isCancelled else { return }
+            self?.flagTarget = nil
+        }
+    }
+
+    private static func loadFlags() -> NarrationFlagList {
+        guard let data = UserDefaults.standard.data(forKey: flagsKey),
+              let list = try? JSONDecoder().decode(NarrationFlagList.self, from: data) else { return NarrationFlagList() }
+        return list
+    }
+
+    private func saveFlags() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(flags), forKey: Self.flagsKey)
     }
 
     // MARK: - Server account and community details
@@ -358,6 +459,7 @@ public final class DriveTourSession {
             return
         }
         account = try? await CentralAPIClient.shared.me()
+        await sendFlagReports()
     }
 
     public func connectServer(url: String, displayName: String, registrationKey: String?) async throws {
@@ -373,6 +475,11 @@ public final class DriveTourSession {
         SightPhotoLoader.shared.clear()
         CentralAPIClient.Settings.setToken(nil)
         account = nil
+        undoExpiry?.cancel()
+        undoableFlag = nil
+        flagTarget = nil
+        flags.removeUnsentReports()
+        saveFlags()
     }
 
     /// Sends a community detail (or a story correction) for review. Earns XP on the server.
@@ -393,6 +500,7 @@ public final class DriveTourSession {
         Task { await audio.stop() }
         nowPlaying = nil
         isNarrating = false
+        if flagTarget != nil { expireFlagTarget() }
     }
 }
 

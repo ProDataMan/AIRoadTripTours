@@ -20,7 +20,9 @@ public struct DriveTourView: View {
     private struct ComposeTarget: Identifiable {
         let stop: DriveByStop
         let isCorrection: Bool
-        var id: String { "\(stop.id)-\(isCorrection)" }
+        /// Set when correcting a story that was flagged while listening.
+        var flag: NarrationFlag?
+        var id: String { flag?.id.uuidString ?? "\(stop.id)-\(isCorrection)" }
     }
 
     private let simulationSpeeds: [Double] = [25, 35, 45, 55, 65]
@@ -32,11 +34,15 @@ public struct DriveTourView: View {
             List {
                 tripSection
 
+                if session.mode != .driving, session.mode != .simulating, !session.flaggedStories.isEmpty {
+                    flaggedStoriesSection
+                }
+
                 if let plan = session.plan {
                     mapSection(plan)
                     driveSection(plan)
-                    if let playing = session.nowPlaying {
-                        nowPlayingSection(playing)
+                    if session.nowPlaying != nil || session.flagTarget != nil || session.undoableFlag != nil {
+                        nowPlayingSection
                     }
                     stopsSection(plan)
                 }
@@ -60,7 +66,11 @@ public struct DriveTourView: View {
                 ServerSettingsView(session: session, defaultName: firstName)
             }
             .sheet(item: $composing) { target in
-                CommunityDetailComposerView(session: session, stop: target.stop, isCorrection: target.isCorrection)
+                CommunityDetailComposerView(
+                    session: session, stop: target.stop, isCorrection: target.isCorrection, heardText: target.flag?.target.text
+                ) {
+                    if let flag = target.flag { session.removeFlag(flag) }
+                }
             }
             .sheet(item: $addingPhotoTo) { stop in
                 SightPhotoUploadView(session: session, stop: stop)
@@ -183,12 +193,77 @@ public struct DriveTourView: View {
         }
     }
 
-    private func nowPlayingSection(_ playing: DriveTourSession.NowPlaying) -> some View {
-        Section("Now playing · \(playing.part)") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(playing.stopName).font(.headline)
-                Text(playing.text).font(.callout)
+    private var nowPlayingSection: some View {
+        Section(session.nowPlaying.map { "Now playing · \($0.part)" } ?? "Just played") {
+            if let playing = session.nowPlaying {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(playing.stopName).font(.headline)
+                    Text(playing.text).font(.callout)
+                }
             }
+            if session.undoableFlag != nil {
+                HStack {
+                    Label("Flagged", systemImage: "checkmark.circle.fill").font(.headline)
+                    Spacer()
+                    Button("Undo") { session.undoFlag() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                }
+                .frame(minHeight: 64)
+            } else if let target = session.flagTarget {
+                flagButton(target)
+            }
+        }
+        .sensoryFeedback(.success, trigger: session.undoableFlag?.id) { _, new in new != nil }
+    }
+
+    /// One large button and no questions, because the listener may be driving.
+    private func flagButton(_ target: NarrationFlagTarget) -> some View {
+        let isFlagged = session.flags.contains(target)
+        return VStack(spacing: 6) {
+            Button { session.flagCurrent() } label: {
+                Label(isFlagged ? "Flagged" : "That's wrong", systemImage: isFlagged ? "checkmark" : "hand.thumbsdown.fill")
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .controlSize(.large)
+            .disabled(isFlagged)
+            Text(flagSubject(target)).font(.caption).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func flagSubject(_ target: NarrationFlagTarget) -> String {
+        switch target.kind {
+        case .story: return "The story of \(target.stop.poi.name)"
+        case .detail(_, let contributorName): return "The detail from \(contributorName)"
+        }
+    }
+
+    private var flaggedStoriesSection: some View {
+        Section {
+            ForEach(session.flaggedStories) { flag in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(flag.target.stop.poi.name).font(.headline)
+                    Text(flag.target.text).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                    HStack {
+                        Button("Write a correction") {
+                            composing = ComposeTarget(stop: flag.target.stop, isCorrection: true, flag: flag)
+                        }
+                        .buttonStyle(.bordered)
+                        Button("Dismiss") { session.removeFlag(flag) }
+                            .buttonStyle(.borderless)
+                            .padding(.leading, 8)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text("You flagged these")
+        } footer: {
+            Text("Stories you marked as wrong while listening. They're only on this phone until you send a correction.")
         }
     }
 
@@ -225,7 +300,7 @@ public struct DriveTourView: View {
         } header: {
             Text("\(plan.stops.count) sights in order")
         } footer: {
-            Text("Tap a sight to hear its full narration (intro, story, community details, outro). Touch and hold to add a community detail or photo, or suggest a correction (needs the server). \(plan.hiddenCandidateCount) nearby places were skipped as not visible from the road or too close to another sight.")
+            Text("Tap a sight to hear its full narration (intro, story, community details, outro). Touch and hold to add a community detail or photo, or suggest a correction (needs the server). While it plays, tap \"That's wrong\" to flag a mistake. \(plan.hiddenCandidateCount) nearby places were skipped as not visible from the road or too close to another sight.")
         }
     }
 
