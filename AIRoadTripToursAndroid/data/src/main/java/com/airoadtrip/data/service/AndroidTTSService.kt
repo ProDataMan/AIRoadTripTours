@@ -8,14 +8,20 @@ import android.util.Log
 import com.airoadtrip.domain.service.TextToSpeechService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import java.util.*
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 
 /**
- * Android implementation of TextToSpeechService using Android TTS API.
- * Provides text-to-speech synthesis for audio tour narrations.
+ * The app's single text-to-speech engine (one Android TextToSpeech instance shared by
+ * the tour introduction, the driving tour and the Audio Tour screen).
+ *
+ * On-device speech is free and works offline, which is why narration audio is never
+ * synthesized through a paid cloud TTS API.
  */
 @Singleton
 class AndroidTTSService @Inject constructor(
@@ -23,32 +29,42 @@ class AndroidTTSService @Inject constructor(
 ) : TextToSpeechService {
 
     private var tts: TextToSpeech? = null
+
+    @Volatile
     private var isInitialized = false
 
-    private val utteranceCallbacks = mutableMapOf<String, (Boolean) -> Unit>()
+    private val initMutex = Mutex()
+
+    private val utteranceCallbacks = ConcurrentHashMap<String, (Boolean) -> Unit>()
 
     companion object {
         private const val TAG = "AndroidTTSService"
     }
 
-    override suspend fun initialize(): Boolean = suspendCancellableCoroutine { continuation ->
-        try {
-            tts = TextToSpeech(context) { status ->
-                isInitialized = status == TextToSpeech.SUCCESS
+    override suspend fun initialize(): Boolean = initMutex.withLock<Boolean> {
+        if (isInitialized && tts != null) {
+            return@withLock true
+        }
 
-                if (isInitialized) {
-                    tts?.language = Locale.US
-                    setupUtteranceListener()
-                    Log.d(TAG, "TTS initialized successfully")
-                } else {
-                    Log.e(TAG, "TTS initialization failed with status: $status")
+        suspendCancellableCoroutine<Boolean> { continuation ->
+            try {
+                tts = TextToSpeech(context) { status ->
+                    isInitialized = status == TextToSpeech.SUCCESS
+
+                    if (isInitialized) {
+                        tts?.language = Locale.US
+                        setupUtteranceListener()
+                        Log.d(TAG, "TTS initialized successfully")
+                    } else {
+                        Log.e(TAG, "TTS initialization failed with status: $status")
+                    }
+
+                    if (continuation.isActive) continuation.resume(isInitialized)
                 }
-
-                continuation.resume(isInitialized)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error initializing TTS", e)
+                if (continuation.isActive) continuation.resume(false)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error initializing TTS", e)
-            continuation.resume(false)
         }
     }
 
@@ -79,11 +95,19 @@ class AndroidTTSService @Inject constructor(
                     utteranceCallbacks.remove(id)?.invoke(false)
                 }
             }
+
+            // Called when an utterance is flushed by stop() or replaced by QUEUE_FLUSH
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                Log.d(TAG, "TTS stopped: $utteranceId (interrupted=$interrupted)")
+                utteranceId?.let { id ->
+                    utteranceCallbacks.remove(id)?.invoke(false)
+                }
+            }
         })
     }
 
     override suspend fun speak(text: String, utteranceId: String): Boolean {
-        if (!isInitialized || tts == null) {
+        if (!initialize()) {
             Log.e(TAG, "TTS not initialized")
             return false
         }
@@ -107,10 +131,45 @@ class AndroidTTSService @Inject constructor(
         }
     }
 
+    override suspend fun speakAndAwait(text: String, utteranceId: String): Boolean {
+        if (!initialize()) {
+            return false
+        }
+
+        return suspendCancellableCoroutine { continuation ->
+            // Register before speaking so a fast onDone can't be missed
+            utteranceCallbacks[utteranceId] = { success ->
+                if (continuation.isActive) continuation.resume(success)
+            }
+            continuation.invokeOnCancellation {
+                utteranceCallbacks.remove(utteranceId)
+                tts?.stop()
+            }
+
+            val params = Bundle().apply {
+                putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+            }
+            val result = try {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error speaking text", e)
+                TextToSpeech.ERROR
+            }
+
+            if (result != TextToSpeech.SUCCESS) {
+                utteranceCallbacks.remove(utteranceId)
+                if (continuation.isActive) continuation.resume(false)
+            }
+        }
+    }
+
     override suspend fun stop() {
         try {
             tts?.stop()
+            // Release anyone waiting in speakAndAwait (onStop is not guaranteed on every engine)
+            val pending = utteranceCallbacks.values.toList()
             utteranceCallbacks.clear()
+            pending.forEach { it(false) }
             Log.d(TAG, "TTS stopped")
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping TTS", e)
@@ -187,7 +246,9 @@ class AndroidTTSService @Inject constructor(
             tts?.shutdown()
             tts = null
             isInitialized = false
+            val pending = utteranceCallbacks.values.toList()
             utteranceCallbacks.clear()
+            pending.forEach { it(false) }
             Log.d(TAG, "TTS released")
         } catch (e: Exception) {
             Log.e(TAG, "Error releasing TTS", e)

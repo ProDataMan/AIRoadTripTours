@@ -95,7 +95,11 @@ data class POINarrationEntity(
 
     // Performance tracking
     @ColumnInfo(name = "generation_duration_seconds")
-    val generationDurationSeconds: Double = 0.0
+    val generationDurationSeconds: Double = 0.0,
+
+    // Number of verified community facts folded into this version
+    @ColumnInfo(name = "verified_facts_included", defaultValue = "0")
+    val verifiedFactsIncluded: Int = 0
 ) {
     /**
      * Converts entity to domain model.
@@ -124,7 +128,8 @@ data class POINarrationEntity(
             summaryOutputTokens = summaryOutputTokens,
             detailInputTokens = detailInputTokens,
             detailOutputTokens = detailOutputTokens,
-            generationDurationSeconds = generationDurationSeconds
+            generationDurationSeconds = generationDurationSeconds,
+            verifiedFactsIncluded = verifiedFactsIncluded
         )
     }
 
@@ -156,7 +161,8 @@ data class POINarrationEntity(
                 summaryOutputTokens = narration.summaryOutputTokens,
                 detailInputTokens = narration.detailInputTokens,
                 detailOutputTokens = narration.detailOutputTokens,
-                generationDurationSeconds = narration.generationDurationSeconds
+                generationDurationSeconds = narration.generationDurationSeconds,
+                verifiedFactsIncluded = narration.verifiedFactsIncluded
             )
         }
     }

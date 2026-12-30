@@ -35,6 +35,16 @@ interface AIService {
         prompt: String,
         maxTokens: Int = 1500
     ): Result<AIGenerationResult>
+
+    /**
+     * Completion with usage, attributed to a ledger operation and POI for cost reports.
+     */
+    suspend fun generateCompletionWithUsage(
+        prompt: String,
+        maxTokens: Int,
+        operation: String,
+        poiId: String?
+    ): Result<AIGenerationResult> = generateCompletionWithUsage(prompt, maxTokens)
 }
 
 data class AIContext(

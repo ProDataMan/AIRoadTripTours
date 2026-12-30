@@ -18,6 +18,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
+import javax.inject.Provider
 import javax.inject.Singleton
 
 /**
@@ -75,16 +76,19 @@ object AIModule {
 
     /**
      * Provides the configured AI service based on ServiceProviderConfig.
+     *
+     * Providers are injected lazily so only the selected one is constructed - the
+     * OpenAI client requires OPENAI_API_KEY and would crash startup when xAI is used.
      */
     @Provides
     @Singleton
     fun provideAIService(
-        openAI: OpenAI,
-        xaiApi: XAIApi
+        openAIService: Provider<OpenAIService>,
+        xaiService: Provider<XAIService>
     ): AIService {
         return when (ServiceProviderConfig.getCurrentAIProvider()) {
-            ServiceProviderConfig.AIProvider.OPENAI -> OpenAIService(openAI)
-            ServiceProviderConfig.AIProvider.XAI -> XAIService(xaiApi)
+            ServiceProviderConfig.AIProvider.OPENAI -> openAIService.get()
+            ServiceProviderConfig.AIProvider.XAI -> xaiService.get()
         }
     }
 }

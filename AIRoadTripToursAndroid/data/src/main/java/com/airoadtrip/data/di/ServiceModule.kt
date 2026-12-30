@@ -14,6 +14,8 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import com.airoadtrip.data.usage.RoomUsageTracker
+import com.airoadtrip.domain.service.UsageTracker
 import javax.inject.Singleton
 
 /**
@@ -52,4 +54,10 @@ abstract class ServiceModule {
     abstract fun bindAudioTourService(
         audioTourServiceImpl: AudioTourServiceImpl
     ): AudioTourService
+
+    @Binds
+    @Singleton
+    abstract fun bindUsageTracker(
+        roomUsageTracker: RoomUsageTracker
+    ): UsageTracker
 }

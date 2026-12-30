@@ -1,6 +1,8 @@
 package com.airoadtrip.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,6 +22,8 @@ fun ProfileScreen(
     onNavigateToTourHistory: () -> Unit,
     onNavigateToEditInterests: () -> Unit,
     onNavigateToAdminAnalytics: () -> Unit = {},
+    onNavigateToVehicles: () -> Unit = {},
+    onNavigateToOfflineDownloads: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val preferences by viewModel.userPreferences.collectAsState()
@@ -41,6 +45,7 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
@@ -109,9 +114,23 @@ fun ProfileScreen(
 
             ProfileMenuItem(
                 icon = Icons.Default.History,
-                title = "Tour History",
-                subtitle = "View your past tours",
+                title = "My Tours",
+                subtitle = "Saved tours and tours you've driven",
                 onClick = onNavigateToTourHistory
+            )
+
+            ProfileMenuItem(
+                icon = Icons.Default.ElectricCar,
+                title = "My Vehicles",
+                subtitle = "EV range and charging ports",
+                onClick = onNavigateToVehicles
+            )
+
+            ProfileMenuItem(
+                icon = Icons.Default.CloudDownload,
+                title = "Offline Downloads",
+                subtitle = "Prepare tours for areas without signal",
+                onClick = onNavigateToOfflineDownloads
             )
 
             ProfileMenuItem(
@@ -145,7 +164,7 @@ fun ProfileScreen(
                     ProfileMenuItem(
                         icon = Icons.Default.AdminPanelSettings,
                         title = "Cost Analytics (Admin)",
-                        subtitle = "View AI generation costs",
+                        subtitle = "Spend by service, feature, POI and tour",
                         onClick = onNavigateToAdminAnalytics
                     )
                 }

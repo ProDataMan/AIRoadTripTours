@@ -33,9 +33,15 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun AudioTourScreen(
+    tourId: String? = null,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AudioTourViewModel = hiltViewModel()
 ) {
+    LaunchedEffect(tourId) {
+        tourId?.let { viewModel.loadTour(it) }
+    }
+
     val tourState by viewModel.tourState.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
@@ -52,6 +58,7 @@ fun AudioTourScreen(
     Scaffold(
         topBar = {
             AudioTourTopBar(
+                onBack = onBack,
                 onSpeedClick = { viewModel.showSpeedDialog() }
             )
         }
@@ -132,10 +139,16 @@ fun AudioTourScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AudioTourTopBar(
+    onBack: () -> Unit,
     onSpeedClick: () -> Unit
 ) {
     TopAppBar(
         title = { Text("Audio Tour") },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+            }
+        },
         actions = {
             IconButton(onClick = onSpeedClick) {
                 Icon(
@@ -568,7 +581,7 @@ private fun EmptyTourState(
         )
 
         Text(
-            text = "Select POIs from the map and start an audio tour to hear narrations about each location.",
+            text = "Open a saved tour and tap Listen Now to hear every stop's narration without driving.",
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant

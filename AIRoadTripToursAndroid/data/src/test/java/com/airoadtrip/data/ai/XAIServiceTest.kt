@@ -10,8 +10,11 @@ import com.airoadtrip.data.ai.xai.XAIChoice
 import com.airoadtrip.data.ai.xai.XAIMessage
 import com.airoadtrip.data.ai.xai.XAIService
 import com.airoadtrip.data.ai.xai.XAIUsage
+import com.airoadtrip.data.db.dao.ApiResponseCacheDao
+import com.airoadtrip.domain.service.UsageTracker
 import io.mockk.coEvery
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.Assert.*
@@ -22,7 +25,13 @@ import org.junit.Assert.*
 class XAIServiceTest {
 
     private val mockApi = mockk<XAIApi>()
-    private val service = XAIService(mockApi)
+
+    // Real prompt cache over an always-empty store, so every call reaches the mock API
+    private val cacheDao = mockk<ApiResponseCacheDao>(relaxed = true).also {
+        coEvery { it.get(any(), any()) } returns null
+    }
+    private val usageTracker = mockk<UsageTracker>(relaxed = true)
+    private val service = XAIService(mockApi, AICompletionCache(cacheDao, usageTracker))
 
     @Test
     fun `test generatePOITeaser with mock successful response`() = runTest {
@@ -88,8 +97,8 @@ class XAIServiceTest {
         val result = service.generatePOITeaser(poi, maxLength = 200)
 
         // Assert
-        assertTrue("Result should be error", result.isFailure)
-        result.onFailure { error ->
+        assertTrue("Result should be error", result.isError)
+        result.onError { error ->
             println("❌ Network error: ${error.message}")
             assertTrue("Error should mention network", error.message?.contains("Network error") == true)
             assertTrue("Error should mention xAI API", error.message?.contains("xAI API") == true)
@@ -113,16 +122,18 @@ class XAIServiceTest {
         val result = service.generatePOITeaser(poi, maxLength = 200)
 
         // Assert
-        assertTrue("Result should be error", result.isFailure)
-        result.onFailure { error ->
+        assertTrue("Result should be error", result.isError)
+        result.onError { error ->
             println("❌ Timeout error: ${error.message}")
             assertTrue("Error should mention timeout", error.message?.contains("timed out") == true)
         }
     }
 
-    @Test
-    fun `test generatePOITeaser handles API error response`() = runTest {
-        // Arrange
+    private suspend fun teaserErrorFor(status: Int): String? {
+        val httpException = mockk<retrofit2.HttpException>()
+        coEvery { httpException.code() } returns status
+        coEvery { httpException.response() } returns null
+        coEvery { mockApi.createChatCompletion(any()) } throws httpException
         val poi = POI(
             id = "test-poi",
             name = "Test Location",
@@ -130,22 +141,21 @@ class XAIServiceTest {
             category = POICategory.RESTAURANT,
             description = "Test restaurant"
         )
-
-        val httpException = mockk<retrofit2.HttpException>()
-        coEvery { httpException.code() } returns 401
-        coEvery { httpException.response() } returns null
-        coEvery { mockApi.createChatCompletion(any()) } throws httpException
-
-        // Act
         val result = service.generatePOITeaser(poi, maxLength = 200)
+        assertTrue("Result should be error", result.isError)
+        return result.exceptionOrNull()?.message
+    }
 
-        // Assert
-        assertTrue("Result should be error", result.isFailure)
-        result.onFailure { error ->
-            println("❌ HTTP error: ${error.message}")
-            assertTrue("Error should mention xAI API error", error.message?.contains("xAI API error") == true)
-            assertTrue("Error should include status code", error.message?.contains("401") == true)
-        }
+    @Test
+    fun `a 401 tells the user to check the API key`() = runTest {
+        val message = teaserErrorFor(401)
+        assertTrue(message, message?.contains("xAI API authentication failed. Check your API key.") == true)
+    }
+
+    @Test
+    fun `other HTTP errors include the status code`() = runTest {
+        val message = teaserErrorFor(500)
+        assertTrue(message, message?.contains("xAI API error (500)") == true)
     }
 
     @Test
@@ -187,6 +197,33 @@ class XAIServiceTest {
         result.onSuccess { description ->
             println("✅ Generated description: $description")
             assertTrue("Description should not be empty", description.isNotBlank())
+        }
+    }
+
+    @Test
+    fun `successful completion is recorded in the usage ledger with its token cost`() = runTest {
+        val poi = POI(
+            id = "ledger-poi",
+            name = "Test Place",
+            location = Location(41.0, -87.0),
+            category = POICategory.PARK
+        )
+        coEvery { mockApi.createChatCompletion(any()) } returns XAIChatResponse(
+            id = "id",
+            objectType = "chat.completion",
+            created = 0,
+            model = "grok-4-0709",
+            choices = listOf(XAIChoice(0, XAIMessage("assistant", "A description."), "stop")),
+            usage = XAIUsage(promptTokens = 1000, completionTokens = 500, totalTokens = 1500)
+        )
+
+        service.generatePOIDescription(poi)
+
+        // grok-4 list price: $3/M input + $15/M output = 0.003 + 0.0075
+        verify {
+            usageTracker.record(match {
+                !it.cacheHit && it.poiId == "ledger-poi" && kotlin.math.abs(it.costUsd - 0.0105) < 1e-9
+            })
         }
     }
 }

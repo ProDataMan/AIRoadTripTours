@@ -13,11 +13,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.airoadtrip.core.models.POINarration
 import com.airoadtrip.domain.model.ModelCostInfo
+import com.airoadtrip.ui.components.usageBreakdownSections
 import java.text.NumberFormat
 import java.util.*
 
 /**
  * Admin-only screen for analyzing comprehensive API costs.
+ *
+ * All totals come from the usage ledger, which records every paid call and every
+ * cache hit (with the cost it avoided).
  *
  * Displays:
  * - AI narration costs
@@ -58,6 +62,8 @@ fun AdminCostAnalyticsScreen(
     // Cost monitoring
     costAlerts: List<com.airoadtrip.core.models.CostAlert> = emptyList(),
     onDismissAlert: (String) -> Unit = {},
+    // Ledger-based breakdowns (every API call and cache hit)
+    usageReport: com.airoadtrip.core.models.UsageReport = com.airoadtrip.core.models.UsageReport.EMPTY,
     onNavigateBack: () -> Unit,
     onRefresh: () -> Unit = {}
 ) {
@@ -430,6 +436,9 @@ fun AdminCostAnalyticsScreen(
                         }
                     }
                 }
+
+                // Where the money goes: ledger breakdowns and cache savings
+                usageBreakdownSections(usageReport)
 
                 // AI Narration Costs Card
                 item {

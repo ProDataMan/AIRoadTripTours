@@ -126,6 +126,14 @@ interface TextToSpeechService {
     suspend fun speak(text: String, utteranceId: String): Boolean
 
     /**
+     * Speaks the given text and suspends until it finishes.
+     *
+     * Initializes the engine if needed. Returns false if speech failed or was
+     * interrupted (by [stop] or by another utterance replacing it).
+     */
+    suspend fun speakAndAwait(text: String, utteranceId: String): Boolean
+
+    /**
      * Stops current speech synthesis.
      */
     suspend fun stop()

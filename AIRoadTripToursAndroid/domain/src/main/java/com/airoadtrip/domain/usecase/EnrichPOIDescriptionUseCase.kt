@@ -2,59 +2,64 @@ package com.airoadtrip.domain.usecase
 
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.utils.Result
-import com.airoadtrip.domain.repository.AIService
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import com.airoadtrip.core.models.APIService
+import com.airoadtrip.domain.service.CachedNarrationService
+import com.airoadtrip.domain.service.CostLimits
+import com.airoadtrip.domain.service.UsageTracker
 import javax.inject.Inject
 
 /**
- * Use case for enriching POI descriptions using AI when descriptions are missing or inadequate.
+ * Fills in missing or address-only POI descriptions.
  *
- * Generates high-quality, contextual descriptions for POIs that:
- * - Have no description
- * - Have only address as description
- * - Have very short descriptions (less than 20 characters)
+ * Uses the POI's cached tour narration as the description source, so viewing a POI
+ * and later touring it share one AI call. Runs only when a POI's detail is viewed,
+ * never for every search result, and is skipped once the day's optional AI budget
+ * ([CostLimits.DAILY_OPTIONAL_AI_BUDGET_USD]) is spent.
  */
 class EnrichPOIDescriptionUseCase @Inject constructor(
-    private val aiService: AIService
+    private val narrationService: CachedNarrationService,
+    private val usageTracker: UsageTracker
 ) {
     /**
-     * Enriches POI with AI-generated description if needed.
+     * Enriches POI with a narration-based description if needed.
      *
      * @param poi POI to enrich
      * @return Updated POI with description, or original if enrichment not needed or failed
      */
     suspend operator fun invoke(poi: POI): POI {
-        // Check if POI needs description enrichment
         if (!needsEnrichment(poi)) {
             return poi
         }
 
-        // Generate description using AI service
-        val descriptionResult = aiService.generatePOIDescription(poi)
+        // Free if the narration is already cached; otherwise respect the daily budget
+        val narration = narrationService.getCachedNarration(poi)
+            ?: if (isOverOptionalBudget()) {
+                android.util.Log.d(TAG, "Daily optional AI budget reached; not enriching ${poi.name}")
+                return poi
+            } else {
+                (narrationService.getNarration(poi) as? Result.Success)?.data
+            }
 
-        return descriptionResult.fold(
-            onSuccess = { description ->
-                android.util.Log.d(TAG, "✅ Generated description for ${poi.name}: ${description.take(50)}...")
+        if (narration == null || narrationService.isLocalFallback(narration)) {
+            return poi
+        }
 
-                // Update POI with generated description
-                // Store in fullDescription to preserve original description if it exists
-                val currentDesc = poi.description
-                poi.copy(
-                    fullDescription = description,
-                    description = if (currentDesc.isNullOrBlank() || (!currentDesc.isNullOrBlank() && isAddressOnly(currentDesc))) {
-                        description
-                    } else {
-                        currentDesc
-                    }
-                )
-            },
-            onFailure = { error ->
-                android.util.Log.w(TAG, "⚠️ Failed to generate description for ${poi.name}: ${error.message}")
-                poi // Return original POI if AI generation fails
+        val currentDesc = poi.description
+        return poi.copy(
+            fullDescription = narration.detailText,
+            description = if (currentDesc.isNullOrBlank() || isAddressOnly(currentDesc)) {
+                narration.summaryText
+            } else {
+                currentDesc
             }
         )
+    }
+
+    private suspend fun isOverOptionalBudget(): Boolean {
+        val today = CostLimits.startOfToday()
+        val aiSpendToday = usageTracker.costSince(today, APIService.XAI_API) +
+            usageTracker.costSince(today, APIService.OPENAI_API)
+        return aiSpendToday >= CostLimits.DAILY_OPTIONAL_AI_BUDGET_USD
     }
 
     /**
@@ -102,19 +107,6 @@ class EnrichPOIDescriptionUseCase @Inject constructor(
         val indicatorCount = addressIndicators.count { lowerDescription.contains(it) }
 
         return indicatorCount >= 2 && description.length < 100
-    }
-
-    /**
-     * Enriches multiple POIs in parallel.
-     */
-    suspend fun enrichMultiple(pois: List<POI>): List<POI> {
-        return coroutineScope {
-            pois.map { poi ->
-                async {
-                    invoke(poi)
-                }
-            }.map { it.await() }
-        }
     }
 
     companion object {

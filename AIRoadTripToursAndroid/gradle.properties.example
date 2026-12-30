@@ -60,10 +60,17 @@ OPENWEATHERMAP_API_KEY=your_openweathermap_api_key_here
 # Get your key from: https://newsapi.org/
 NEWS_API_KEY=your_news_api_key_here
 
-# OpenAI API Key (Required for AI narration generation - Sprint 5)
+# xAI API Key (REQUIRED - default AI provider for narration, see ServiceProviderConfig)
+# Get your key from: https://console.x.ai
+XAI_API_KEY=your_xai_api_key_here
+
+# OpenAI API Key (Optional - only used if ServiceProviderConfig selects OPENAI)
 # Get your key from: https://platform.openai.com/api-keys
-# Used for generating dynamic tour narrations and POI descriptions
-OPENAI_API_KEY=your_openai_api_key_here
+OPENAI_API_KEY=
+
+# Google Cloud TTS API Key (Optional - narration uses free on-device TTS; only the
+# unused cloud TTS provider needs this)
+GOOGLE_CLOUD_API_KEY=
 
 # =============================================================================
 # Build Configuration Options

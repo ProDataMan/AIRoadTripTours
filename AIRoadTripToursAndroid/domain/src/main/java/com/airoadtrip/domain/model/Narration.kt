@@ -11,5 +11,6 @@ data class Narration(
     val audioFilePath: String? = null,
     val duration: Long = 0L,  // in milliseconds
     val teaserPlayed: Boolean = false,
-    val userWantsMore: Boolean = false
+    val userWantsMore: Boolean = false,
+    val isTeaser: Boolean = false // Short approach hook; UI offers "tell me more" / "no thanks"
 )

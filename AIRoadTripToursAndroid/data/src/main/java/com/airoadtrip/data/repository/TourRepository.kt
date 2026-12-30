@@ -2,12 +2,16 @@ package com.airoadtrip.data.repository
 
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.models.Tour
+import com.airoadtrip.core.models.TourHistory
 import com.airoadtrip.core.models.UserInterest
 import com.airoadtrip.core.utils.Result
 import com.airoadtrip.data.cache.MemoryCache
 import com.airoadtrip.data.db.dao.POIDao
+import com.airoadtrip.data.db.dao.ApiUsageDao
 import com.airoadtrip.data.db.dao.TourDao
+import com.airoadtrip.data.db.dao.TourRunDao
 import com.airoadtrip.data.db.entity.TourEntity
+import com.airoadtrip.data.db.entity.TourRunEntity
 import com.airoadtrip.domain.repository.TourRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -28,7 +32,9 @@ import javax.inject.Singleton
 class TourRepositoryImpl @Inject constructor(
     private val memoryCache: MemoryCache,
     private val tourDao: TourDao,
-    private val poiDao: POIDao
+    private val poiDao: POIDao,
+    private val tourRunDao: TourRunDao,
+    private val apiUsageDao: ApiUsageDao
 ) : TourRepository {
 
     private val _activeTourFlow = MutableStateFlow<Tour?>(null)
@@ -205,6 +211,68 @@ class TourRepositoryImpl @Inject constructor(
         val updatedTour = activeTour.copy(pois = updatedPOIs)
 
         setActiveTour(updatedTour)
+    }
+
+    // MARK: - Tour runs
+
+    override suspend fun startTourRun(
+        tourId: String,
+        tourName: String,
+        poiCount: Int
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val runId = UUID.randomUUID().toString()
+            tourRunDao.insert(
+                TourRunEntity(
+                    id = runId,
+                    tourId = tourId,
+                    tourName = tourName,
+                    startedAt = System.currentTimeMillis(),
+                    endedAt = null,
+                    completed = false,
+                    poisTotal = poiCount,
+                    poisNarrated = 0,
+                    distanceMiles = 0.0
+                )
+            )
+            Result.Success(runId)
+        } catch (e: Exception) {
+            Result.error(Exception("Failed to start tour run: ${e.message}", e))
+        }
+    }
+
+    override suspend fun finishTourRun(
+        runId: String,
+        completed: Boolean,
+        poisNarrated: Int,
+        distanceMiles: Double
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            tourRunDao.finish(runId, System.currentTimeMillis(), completed, poisNarrated, distanceMiles)
+            Result.Success(Unit)
+        } catch (e: Exception) {
+            Result.error(Exception("Failed to finish tour run: ${e.message}", e))
+        }
+    }
+
+    override suspend fun getTourRuns(): Result<List<TourHistory>> = withContext(Dispatchers.IO) {
+        try {
+            val runs = tourRunDao.getAll().map { run ->
+                run.toDomain().copy(costUsd = apiUsageDao.getCostForTourRun(run.id))
+            }
+            Result.Success(runs)
+        } catch (e: Exception) {
+            Result.error(Exception("Failed to load tour history: ${e.message}", e))
+        }
+    }
+
+    override suspend fun deleteTourRun(runId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            tourRunDao.deleteById(runId)
+            Result.Success(Unit)
+        } catch (e: Exception) {
+            Result.error(Exception("Failed to delete tour run: ${e.message}", e))
+        }
     }
 
     companion object {

@@ -1,234 +1,59 @@
 package com.airoadtrip.domain.service
 
-import com.airoadtrip.core.models.Location
-import com.airoadtrip.core.models.Narration
-import com.airoadtrip.core.models.NarrationType
-import io.mockk.*
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.airoadtrip.core.utils.Result
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
-import org.junit.Assert.*
-import org.junit.Before
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Unit tests for AudioPlaybackManager.
+ * Unit tests for AudioPlaybackManager (delegates to the shared TTS engine).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlaybackManagerTest {
 
-    private lateinit var mockTTSService: TTSService
-    private lateinit var audioPlaybackManager: AudioPlaybackManager
-    private val testDispatcher = UnconfinedTestDispatcher()
+    private val ttsService = mockk<TextToSpeechService>(relaxed = true)
+    private val manager = AudioPlaybackManager(ttsService)
 
-    @Before
-    fun setup() {
-        Dispatchers.setMain(testDispatcher)
-        mockTTSService = mockk(relaxed = true)
-        audioPlaybackManager = AudioPlaybackManager(mockTTSService)
-    }
+    @Test
+    fun `initialize reports engine availability`() = runTest {
+        coEvery { ttsService.initialize() } returns true
+        assertTrue(manager.initialize() is Result.Success)
 
-    @After
-    fun teardown() {
-        clearAllMocks()
+        coEvery { ttsService.initialize() } returns false
+        assertTrue(manager.initialize() is Result.Error)
     }
 
     @Test
-    fun `initialize calls TTSService initialize`() = runTest {
-        // Given: TTS service initialization succeeds
-        coEvery { mockTTSService.initialize() } returns Result.success(Unit)
+    fun `completion callback runs after narration finishes`() = runTest {
+        coEvery { ttsService.speakAndAwait(any(), any()) } returns true
+        var completed = 0
+        val scope = TestScope(UnconfinedTestDispatcher(testScheduler))
 
-        // When: Initialize is called
-        val result = audioPlaybackManager.initialize()
+        manager.playNarration("Hello", scope) { completed++ }
 
-        // Then: Should call TTS service and return success
-        assertTrue(result.isSuccess)
-        coVerify { mockTTSService.initialize() }
+        assertEquals(1, completed)
+        coVerify { ttsService.speakAndAwait("Hello", any()) }
     }
 
     @Test
-    fun `initialize returns failure when TTS fails`() = runTest {
-        // Given: TTS service initialization fails
-        coEvery { mockTTSService.initialize() } returns Result.failure(
-            TTSException.InitializationFailed
-        )
+    fun `completion callback does not run after stop`() = runTest {
+        val speaking = CompletableDeferred<Boolean>()
+        coEvery { ttsService.speakAndAwait(any(), any()) } coAnswers { speaking.await() }
+        var completed = 0
+        val scope = TestScope(UnconfinedTestDispatcher(testScheduler))
 
-        // When: Initialize is called
-        val result = audioPlaybackManager.initialize()
+        manager.playNarration("Hello", scope) { completed++ }
+        manager.stopPlayback()
+        speaking.complete(false)
 
-        // Then: Should return failure
-        assertTrue(result.isFailure)
-    }
-
-    @Test
-    fun `playNarration updates state to Playing`() = runTest {
-        // Given: A test narration
-        val narration = createTestNarration()
-        val scope = CoroutineScope(testDispatcher)
-
-        every { mockTTSService.speak(any(), any()) } returns flowOf(
-            TTSPlaybackEvent.Started(narration.id)
-        )
-
-        // When: Playing narration
-        audioPlaybackManager.playNarration(narration, scope)
-
-        // Then: State should be Playing
-        val state = audioPlaybackManager.playbackState.value
-        assertTrue(state is AudioPlaybackState.Playing)
-        assertEquals(narration, (state as AudioPlaybackState.Playing).narration)
-    }
-
-    @Test
-    fun `stopPlayback stops TTS and updates state`() {
-        // Given: Audio is playing
-        val narration = createTestNarration()
-        val scope = CoroutineScope(testDispatcher)
-
-        every { mockTTSService.speak(any(), any()) } returns flowOf(
-            TTSPlaybackEvent.Started(narration.id)
-        )
-        audioPlaybackManager.playNarration(narration, scope)
-
-        // When: Stop playback is called
-        audioPlaybackManager.stopPlayback()
-
-        // Then: TTS should be stopped and state updated
-        verify { mockTTSService.stop() }
-    }
-
-    @Test
-    fun `pausePlayback stops TTS and sets state to Paused`() {
-        // Given: Audio is playing
-        val narration = createTestNarration()
-        val scope = CoroutineScope(testDispatcher)
-
-        every { mockTTSService.speak(any(), any()) } returns flowOf(
-            TTSPlaybackEvent.Started(narration.id)
-        )
-        audioPlaybackManager.playNarration(narration, scope)
-
-        // When: Pause is called
-        audioPlaybackManager.pausePlayback()
-
-        // Then: State should be Paused
-        val state = audioPlaybackManager.playbackState.value
-        assertTrue(state is AudioPlaybackState.Paused)
-    }
-
-    @Test
-    fun `skipNarration stops playback and sets state to Idle`() {
-        // Given: Audio is playing
-        val narration = createTestNarration()
-        val scope = CoroutineScope(testDispatcher)
-
-        every { mockTTSService.speak(any(), any()) } returns flowOf(
-            TTSPlaybackEvent.Started(narration.id)
-        )
-        audioPlaybackManager.playNarration(narration, scope)
-
-        // When: Skip is called
-        audioPlaybackManager.skipNarration()
-
-        // Then: State should be Idle
-        val state = audioPlaybackManager.playbackState.value
-        assertEquals(AudioPlaybackState.Idle, state)
-    }
-
-    @Test
-    fun `setSpeechRate delegates to TTS service`() {
-        // Given: A speech rate
-        val rate = 1.5f
-
-        // When: Setting speech rate
-        audioPlaybackManager.setSpeechRate(rate)
-
-        // Then: Should delegate to TTS service
-        verify { mockTTSService.setSpeechRate(rate) }
-    }
-
-    @Test
-    fun `setPitch delegates to TTS service`() {
-        // Given: A pitch value
-        val pitch = 1.2f
-
-        // When: Setting pitch
-        audioPlaybackManager.setPitch(pitch)
-
-        // Then: Should delegate to TTS service
-        verify { mockTTSService.setPitch(pitch) }
-    }
-
-    @Test
-    fun `isPlaying returns true when state is Playing`() {
-        // Given: Audio is playing
-        val narration = createTestNarration()
-        val scope = CoroutineScope(testDispatcher)
-
-        every { mockTTSService.speak(any(), any()) } returns flowOf(
-            TTSPlaybackEvent.Started(narration.id)
-        )
-        audioPlaybackManager.playNarration(narration, scope)
-
-        // When: Checking if playing
-        val isPlaying = audioPlaybackManager.isPlaying()
-
-        // Then: Should return true
-        assertTrue(isPlaying)
-    }
-
-    @Test
-    fun `isPlaying returns false when state is Idle`() {
-        // When: Checking if playing while idle
-        val isPlaying = audioPlaybackManager.isPlaying()
-
-        // Then: Should return false
-        assertFalse(isPlaying)
-    }
-
-    @Test
-    fun `shutdown stops playback and shuts down TTS`() {
-        // When: Shutdown is called
-        audioPlaybackManager.shutdown()
-
-        // Then: Should stop and shutdown TTS
-        verify { mockTTSService.stop() }
-        verify { mockTTSService.shutdown() }
-        assertEquals(AudioPlaybackState.Idle, audioPlaybackManager.playbackState.value)
-    }
-
-    @Test
-    fun `playback state transitions from Started to Completed`() = runTest {
-        // Given: A narration that will complete
-        val narration = createTestNarration()
-        val scope = CoroutineScope(testDispatcher)
-
-        every { mockTTSService.speak(any(), any()) } returns flowOf(
-            TTSPlaybackEvent.Started(narration.id),
-            TTSPlaybackEvent.Completed(narration.id)
-        )
-
-        // When: Playing narration
-        audioPlaybackManager.playNarration(narration, scope)
-
-        // Then: State should eventually be Completed
-        // (In real test would need to wait for flow completion)
-    }
-
-    // Helper Functions
-
-    private fun createTestNarration(): Narration {
-        return Narration(
-            id = "test_narration",
-            poiId = "test_poi",
-            text = "Test narration text",
-            type = NarrationType.TEASER,
-            duration = 15
-        )
+        assertEquals(0, completed)
     }
 }

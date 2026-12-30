@@ -2,6 +2,7 @@ package com.airoadtrip.domain.monitor
 
 import com.airoadtrip.core.models.Location
 import com.airoadtrip.core.models.POI
+import com.airoadtrip.core.models.POICategory
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -25,13 +26,13 @@ class ProximityMonitorTest {
     @Test
     fun `estimatedTimeToArrival returns correct ETA with known speed`() {
         val currentLocation = Location(latitude = 37.7749, longitude = -122.4194) // San Francisco
-        val poi = createTestPOI(latitude = 37.8044, longitude = -122.2712) // Oakland, ~10 miles
+        val poi = createTestPOI(latitude = 37.8044, longitude = -122.2712) // Oakland, 8.35 miles in a straight line
         val speed = 60.0 // mph
 
         val eta = proximityMonitor.estimatedTimeToArrival(currentLocation, poi, speed)
 
-        // Should be approximately 10 minutes (600 seconds) at 60 mph
-        assertTrue("ETA should be around 600 seconds", eta in 550.0..650.0)
+        // 8.35 miles at 60 mph
+        assertEquals(501.0, eta, 2.0)
     }
 
     @Test
@@ -219,9 +220,9 @@ class ProximityMonitorTest {
         // 5 min = 5 miles
         // 2 min = 2 miles
         // 1 min = 1 mile
-        assertEquals("Approaching distance incorrect", 5.0, distances[ProximityMonitor.NarrationPhase.APPROACHING], 0.1)
-        assertEquals("Detailed distance incorrect", 2.0, distances[ProximityMonitor.NarrationPhase.DETAILED], 0.1)
-        assertEquals("Arrival distance incorrect", 1.0, distances[ProximityMonitor.NarrationPhase.ARRIVAL], 0.1)
+        assertEquals("Approaching distance incorrect", 5.0, distances.getValue(ProximityMonitor.NarrationPhase.APPROACHING), 0.1)
+        assertEquals("Detailed distance incorrect", 2.0, distances.getValue(ProximityMonitor.NarrationPhase.DETAILED), 0.1)
+        assertEquals("Arrival distance incorrect", 1.0, distances.getValue(ProximityMonitor.NarrationPhase.ARRIVAL), 0.1)
     }
 
     @Test
@@ -249,11 +250,7 @@ class ProximityMonitorTest {
             name = name,
             description = "Test description",
             location = Location(latitude = latitude, longitude = longitude),
-            category = "Test",
-            rating = null,
-            photoUrl = null,
-            source = "test",
-            wikiExtract = null
+            category = POICategory.ATTRACTION
         )
     }
 }

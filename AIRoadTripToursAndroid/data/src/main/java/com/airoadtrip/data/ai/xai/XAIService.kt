@@ -1,8 +1,11 @@
 package com.airoadtrip.data.ai.xai
 
 import com.airoadtrip.core.models.AIGenerationResult
+import com.airoadtrip.core.models.APIService
 import com.airoadtrip.core.models.POI
+import com.airoadtrip.core.models.UsageOperation
 import com.airoadtrip.core.utils.Result
+import com.airoadtrip.data.ai.AICompletionCache
 import com.airoadtrip.data.ai.AIException
 import com.airoadtrip.domain.repository.AIContext
 import com.airoadtrip.domain.repository.AIService
@@ -13,21 +16,22 @@ import javax.inject.Singleton
 /**
  * xAI (Grok) implementation of AIService.
  *
- * Uses Grok-4 for generating high-quality, contextual narrations
- * for road trip tours and points of interest.
+ * Every call goes through [AICompletionCache]: short, POI-scoped prompts are answered
+ * from the prompt cache when an identical prompt was answered before, and every real
+ * call is recorded in the usage ledger with its token cost.
  *
- * Current model: grok-4
  * Temperature: 0.8 (higher creativity for engaging narratives)
  */
 @Singleton
 class XAIService @Inject constructor(
-    private val api: XAIApi
+    private val api: XAIApi,
+    private val completionCache: AICompletionCache
 ) : AIService {
 
     override suspend fun generatePOIDescription(poi: POI): Result<String> {
         return try {
             val prompt = buildPOIDescriptionPrompt(poi)
-            val description = generateCompletion(prompt)
+            val description = generateCompletion(prompt, operation = UsageOperation.AI_POI_DESCRIPTION, poiId = poi.id)
             Result.success(description)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI description: ${e.message}", e))
@@ -41,7 +45,12 @@ class XAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildPOINarrationPrompt(poi, context, style)
-            val narration = generateCompletion(prompt, maxTokens = 1500)
+            val narration = generateCompletion(
+                prompt,
+                maxTokens = 1500,
+                operation = UsageOperation.AI_POI_NARRATION,
+                poiId = poi.id
+            )
             Result.success(narration)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI narration: ${e.message}", e))
@@ -55,7 +64,7 @@ class XAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildTourIntroductionPrompt(tourName, pois, userInterests)
-            val introduction = generateCompletion(prompt)
+            val introduction = generateCompletion(prompt, operation = UsageOperation.AI_TOUR_INTRO)
             Result.success(introduction)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate tour introduction: ${e.message}", e))
@@ -68,7 +77,7 @@ class XAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildPOITeaserPrompt(poi, maxLength)
-            val teaser = generateCompletion(prompt)
+            val teaser = generateCompletion(prompt, operation = UsageOperation.AI_POI_TEASER, poiId = poi.id)
             Result.success(teaser)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI teaser: ${e.message}", e))
@@ -83,7 +92,12 @@ class XAIService @Inject constructor(
     ): Result<String> {
         return try {
             val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
-            val summary = generateCompletion(prompt, maxTokens = 100)
+            val summary = generateCompletion(
+                prompt,
+                maxTokens = 100,
+                operation = UsageOperation.AI_POI_SUMMARY,
+                poiId = poi.id
+            )
             Result.success(summary)
         } catch (e: Exception) {
             Result.error(AIException("Failed to generate POI summary: ${e.message}", e))
@@ -96,7 +110,7 @@ class XAIService @Inject constructor(
     ): Result<List<String>> {
         return try {
             val prompt = buildPOIFactsPrompt(poi, count)
-            val factsText = generateCompletion(prompt)
+            val factsText = generateCompletion(prompt, operation = UsageOperation.AI_POI_FACTS, poiId = poi.id)
             val facts = factsText.split("\n")
                 .filter { it.isNotBlank() }
                 .map { it.trim().removePrefix("-").removePrefix("•").trim() }
@@ -115,14 +129,8 @@ class XAIService @Inject constructor(
         distanceFromStart: Double?,
         sequenceNumber: Int
     ): Result<AIGenerationResult> {
-        val startTime = System.currentTimeMillis()
-        return try {
-            val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
-            val result = generateCompletionWithUsage(prompt, maxTokens = 100)
-            result
-        } catch (e: Exception) {
-            Result.error(AIException("Failed to generate POI summary with usage: ${e.message}", e))
-        }
+        val prompt = buildPOISummaryPrompt(poi, distanceFromPrevious, distanceFromStart, sequenceNumber)
+        return completeWithUsage(prompt, 100, UsageOperation.AI_POI_SUMMARY, poi.id)
     }
 
     override suspend fun generatePOINarrationWithUsage(
@@ -130,81 +138,44 @@ class XAIService @Inject constructor(
         context: AIContext,
         style: AIStyle
     ): Result<AIGenerationResult> {
-        val startTime = System.currentTimeMillis()
-        return try {
-            val prompt = buildPOINarrationPrompt(poi, context, style)
-            val result = generateCompletionWithUsage(prompt, maxTokens = 1500)
-            result
-        } catch (e: Exception) {
-            Result.error(AIException("Failed to generate POI narration with usage: ${e.message}", e))
-        }
+        val prompt = buildPOINarrationPrompt(poi, context, style)
+        return completeWithUsage(prompt, 1500, UsageOperation.AI_POI_NARRATION, poi.id)
     }
 
     override suspend fun generateCompletionWithUsage(
         prompt: String,
         maxTokens: Int
     ): Result<AIGenerationResult> {
-        val startTime = System.currentTimeMillis()
+        return completeWithUsage(prompt, maxTokens, UsageOperation.AI_COMPLETION, null)
+    }
+
+    override suspend fun generateCompletionWithUsage(
+        prompt: String,
+        maxTokens: Int,
+        operation: String,
+        poiId: String?
+    ): Result<AIGenerationResult> {
+        return completeWithUsage(prompt, maxTokens, operation, poiId)
+    }
+
+    /**
+     * Uncached completion that returns token usage; recorded in the usage ledger.
+     * Callers that need usage data cache the result themselves (e.g. POINarration).
+     */
+    private suspend fun completeWithUsage(
+        prompt: String,
+        maxTokens: Int,
+        operation: String,
+        poiId: String?
+    ): Result<AIGenerationResult> {
         return try {
-            val request = XAIChatRequest(
-                model = "grok-4",
-                messages = listOf(
-                    XAIMessage(
-                        role = "system",
-                        content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
-                    ),
-                    XAIMessage(
-                        role = "user",
-                        content = prompt
-                    )
-                ),
-                temperature = 0.8,
-                maxTokens = maxTokens
-            )
-
-            val response = api.createChatCompletion(request)
-            val text = response.choices.firstOrNull()?.message?.content
-                ?: throw AIException("No completion generated")
-
-            val durationSeconds = (System.currentTimeMillis() - startTime) / 1000.0
-
-            // Parse usage data from response
-            val usage = response.usage ?: throw AIException("No usage data in response")
-
-            val result = AIGenerationResult(
-                text = text,
-                inputTokens = usage.promptTokens,
-                outputTokens = usage.completionTokens,
-                modelUsed = response.model,
-                durationSeconds = durationSeconds
-            )
-
-            Result.success(result)
-        } catch (e: java.net.UnknownHostException) {
-            Result.error(AIException("Network error: Unable to reach xAI API. Check internet connection.", e))
-        } catch (e: java.net.SocketTimeoutException) {
-            Result.error(AIException("Network error: Request to xAI API timed out.", e))
-        } catch (e: retrofit2.HttpException) {
-            val errorBody = try {
-                e.response()?.errorBody()?.string() ?: "Unknown error"
-            } catch (ex: Exception) {
-                "Unable to parse error"
-            }
-
-            // Detect specific error types
-            val errorMessage = when {
-                errorBody.contains("does not have permissions", ignoreCase = true) ||
-                errorBody.contains("no credits", ignoreCase = true) ||
-                errorBody.contains("no licenses", ignoreCase = true) -> {
-                    "xAI account needs credits or licenses. Visit https://console.x.ai to add billing."
+            Result.success(
+                completionCache.record(operation, APIService.XAI_API, poiId) {
+                    requestCompletion(prompt, maxTokens)
                 }
-                e.code() == 401 -> "xAI API authentication failed. Check your API key."
-                e.code() == 403 -> "xAI API access forbidden. Check permissions and billing."
-                e.code() == 429 -> "xAI API rate limit exceeded. Try again later."
-                else -> "xAI API error (${e.code()}): $errorBody"
-            }
-
-            Result.error(AIException(errorMessage, e))
+            )
+        } catch (e: AIException) {
+            Result.error(e)
         } catch (e: Exception) {
             Result.error(AIException("xAI API call with usage failed: ${e.message ?: "Unknown error"}", e))
         }
@@ -426,7 +397,8 @@ class XAIService @Inject constructor(
             )
         }
 
-        val selectedHook = introHooks.random()
+        // Deterministic per POI so identical requests hit the prompt cache
+        val selectedHook = introHooks[Math.floorMod(poi.id.hashCode(), introHooks.size)]
 
         return buildString {
             appendLine("You are an enthusiastic tour guide creating a 10-15 second audio preview for this specific location.")
@@ -485,29 +457,59 @@ class XAIService @Inject constructor(
     }
 
     /**
-     * Generates a completion using xAI API.
+     * Generates a completion through the prompt cache (identical prompts are free).
      */
-    private suspend fun generateCompletion(prompt: String, maxTokens: Int = 500): String {
+    private suspend fun generateCompletion(
+        prompt: String,
+        maxTokens: Int = 500,
+        operation: String,
+        poiId: String? = null
+    ): String {
+        return completionCache.getOrGenerate(
+            operation = operation,
+            service = APIService.XAI_API,
+            model = MODEL,
+            systemPrompt = SYSTEM_PROMPT,
+            prompt = prompt,
+            maxTokens = maxTokens,
+            poiId = poiId
+        ) {
+            requestCompletion(prompt, maxTokens)
+        }
+    }
+
+    /**
+     * Calls the xAI chat completions API and returns the text with token usage.
+     *
+     * @throws AIException with a user-facing message on failure
+     */
+    private suspend fun requestCompletion(prompt: String, maxTokens: Int): AIGenerationResult {
+        val startTime = System.currentTimeMillis()
         try {
             val request = XAIChatRequest(
-                model = "grok-4",
+                model = MODEL,
                 messages = listOf(
-                    XAIMessage(
-                        role = "system",
-                        content = "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
-                    ),
-                    XAIMessage(
-                        role = "user",
-                        content = prompt
-                    )
+                    XAIMessage(role = "system", content = SYSTEM_PROMPT),
+                    XAIMessage(role = "user", content = prompt)
                 ),
                 temperature = 0.8,
                 maxTokens = maxTokens
             )
 
             val response = api.createChatCompletion(request)
-            return response.choices.firstOrNull()?.message?.content
+            val text = response.choices.firstOrNull()?.message?.content
                 ?: throw AIException("No completion generated")
+
+            val usage = response.usage
+            return AIGenerationResult(
+                text = text,
+                inputTokens = usage?.promptTokens ?: 0,
+                outputTokens = usage?.completionTokens ?: 0,
+                modelUsed = response.model,
+                durationSeconds = (System.currentTimeMillis() - startTime) / 1000.0
+            )
+        } catch (e: AIException) {
+            throw e
         } catch (e: java.net.UnknownHostException) {
             throw AIException("Network error: Unable to reach xAI API. Check internet connection.", e)
         } catch (e: java.net.SocketTimeoutException) {
@@ -536,5 +538,16 @@ class XAIService @Inject constructor(
         } catch (e: Exception) {
             throw AIException("xAI API call failed: ${e.message ?: "Unknown error"}", e)
         }
+    }
+
+    companion object {
+        /**
+         * Model used for all xAI calls. Switching to a cheaper model (e.g. "grok-3-mini")
+         * cuts per-token cost by roughly 10x; check narration quality before changing.
+         */
+        const val MODEL = "grok-4"
+
+        private const val SYSTEM_PROMPT =
+            "You are an expert tour guide with deep knowledge of history, culture, and interesting facts about places around the world."
     }
 }

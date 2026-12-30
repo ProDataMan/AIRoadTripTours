@@ -1,18 +1,25 @@
 package com.airoadtrip.data.repository
 
 import android.util.Log
+import com.airoadtrip.core.models.APIService
+import com.airoadtrip.core.models.APIServicePricing
+import com.airoadtrip.core.models.ApiUsageEvent
 import com.airoadtrip.core.models.Location
 import com.airoadtrip.core.models.POI
 import com.airoadtrip.core.models.POICategory
 import com.airoadtrip.core.models.POIRating
+import com.airoadtrip.core.models.UsageOperation
 import com.airoadtrip.core.utils.Result
 import com.airoadtrip.data.BuildConfig
 import com.airoadtrip.data.api.*
 import com.airoadtrip.data.cache.*
+import com.airoadtrip.data.db.dao.ApiResponseCacheDao
 import com.airoadtrip.data.db.dao.POIDao
+import com.airoadtrip.data.db.entity.ApiResponseCacheEntity
 import com.airoadtrip.data.db.entity.POIEntity
 import com.airoadtrip.domain.repository.CacheStrategy
 import com.airoadtrip.domain.repository.POIRepository
+import com.airoadtrip.domain.service.UsageTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -28,141 +35,105 @@ class POIRepositoryImpl @Inject constructor(
     private val poiDao: POIDao,
     private val memoryCache: MemoryCache,
     private val enrichPOIDescriptionUseCase: com.airoadtrip.domain.usecase.EnrichPOIDescriptionUseCase,
-    private val fetchWikipediaCommonsImagesUseCase: com.airoadtrip.data.usecase.FetchWikipediaCommonsImagesUseCase
+    private val fetchWikipediaCommonsImagesUseCase: com.airoadtrip.data.usecase.FetchWikipediaCommonsImagesUseCase,
+    private val responseCacheDao: ApiResponseCacheDao,
+    private val usageTracker: UsageTracker
 ) : POIRepository {
 
+    /**
+     * Finds POIs near a location.
+     *
+     * Places searches are cached per (area cell, radius, category) for 30 days - the
+     * longest Google allows - so revisiting an area, nudging the map, or adding one
+     * category only pays for searches that haven't been done yet. Wikipedia (free) is
+     * cached the same way to keep searches fast.
+     */
     override suspend fun getPOIsNear(
         location: Location,
         radius: Int,
         categories: Set<POICategory>?,
         strategy: CacheStrategy
     ): Result<List<POI>> = withContext(Dispatchers.IO) {
-        val cacheKey = CacheKeyBuilder.poisByLocation(location.latitude, location.longitude, radius)
+        val requested = categories?.takeIf { it.isNotEmpty() }?.toList() ?: DEFAULT_CATEGORIES
+        val allowCache = strategy != CacheStrategy.NetworkOnly
+        val allowNetwork = strategy != CacheStrategy.CacheOnly
 
-        when (strategy) {
-            CacheStrategy.NetworkOnly -> fetchFromNetwork(location, radius, categories)
-            CacheStrategy.CacheOnly -> fetchFromCache(cacheKey)
-            CacheStrategy.CacheFirst -> {
-                // Try memory cache with radius tolerance (1 mile)
-                val nearbyCacheHit = findNearbyCachedResult(location, radius, toleranceMiles = 1.0)
-                if (nearbyCacheHit != null) {
-                    Log.d(TAG, "Cache hit for nearby location (tolerance: 1 mile)")
-                    return@withContext Result.Success(nearbyCacheHit)
-                }
+        val allPOIs = mutableListOf<POI>()
+        var networkError: Exception? = null
 
-                // Try disk cache
-                val diskResult = fetchFromDisk(location, radius)
-                if (diskResult is Result.Success && diskResult.data.isNotEmpty()) {
-                    memoryCache.put(cacheKey, diskResult.data)
-                    return@withContext diskResult
-                }
-
-                // Fallback to network
-                val networkResult = fetchFromNetwork(location, radius, categories)
-                if (networkResult is Result.Success) {
-                    memoryCache.put(cacheKey, networkResult.data)
-                    cacheToDisk(networkResult.data)
-                }
-                networkResult
+        for (category in requested) {
+            val key = searchCacheKey(location, radius, category.name)
+            val cached = if (allowCache) cachedSearch(key) else null
+            if (cached != null) {
+                recordSearchCacheHit(APIServicePricing.GoogleMaps.PLACE_SEARCH_PER_REQUEST)
+                allPOIs.addAll(cached)
+                continue
             }
-            CacheStrategy.CacheThenNetwork -> {
-                // Return cached data immediately, then fetch fresh data
-                val cached = memoryCache.get<List<POI>>(cacheKey)
-                    ?: (fetchFromDisk(location, radius) as? Result.Success)?.data
+            if (!allowNetwork) continue
 
-                // Fetch fresh data in background
-                val networkResult = fetchFromNetwork(location, radius, categories)
-                if (networkResult is Result.Success) {
-                    memoryCache.put(cacheKey, networkResult.data)
-                    cacheToDisk(networkResult.data)
-                }
+            when (val result = fetchFromGooglePlaces(location, radius, category)) {
+                is Result.Success -> allPOIs.addAll(
+                    storeSearch(key, UsageOperation.PLACES_NEARBY, result.data, APIServicePricing.GoogleMaps.PLACE_SEARCH_PER_REQUEST)
+                )
+                is Result.Error -> networkError = result.exception
+                is Result.Loading -> Unit
+            }
+            // Rate limiting: delay between requests to avoid API throttling
+            delay(150)
+        }
 
-                cached?.let { Result.Success(it) } ?: networkResult
+        // Also fetch from Wikipedia (free) for additional attractions
+        val wikiKey = searchCacheKey(location, radius, WIKIPEDIA_SEARCH)
+        val wikiCached = if (allowCache) cachedSearch(wikiKey) else null
+        if (wikiCached != null) {
+            allPOIs.addAll(wikiCached)
+        } else if (allowNetwork) {
+            val wikipediaResult = fetchFromWikipedia(location, radius)
+            if (wikipediaResult is Result.Success) {
+                allPOIs.addAll(storeSearch(wikiKey, "wikipedia.geosearch", wikipediaResult.data, 0.0))
             }
         }
+
+        if (allPOIs.isEmpty()) {
+            return@withContext Result.error(networkError ?: Exception("No POIs found nearby"))
+        }
+
+        // Distances are relative to this search, not the one that filled the cache.
+        // No AI enrichment here: descriptions are generated lazily when a POI's detail
+        // is opened (see getPOIById), not for every search result.
+        val unique = removeDuplicates(allPOIs.distinctBy { it.id })
+            .map { it.copy(distance = location.distanceTo(it.location)) }
+        Result.Success(unique)
     }
 
+    /**
+     * Gets a POI by ID, enriching its description on first view.
+     *
+     * Enrichment reuses the POI's cached tour narration (one AI call per POI, shared with
+     * tours), and the enriched POI is persisted so it is never paid for twice.
+     */
     override suspend fun getPOIById(id: String): Result<POI> = withContext(Dispatchers.IO) {
         val cacheKey = CacheKeyBuilder.poiById(id)
 
-        // Try memory cache
-        memoryCache.get<POI>(cacheKey)?.let {
-            return@withContext Result.Success(it)
-        }
-
-        // Try disk cache
-        try {
-            poiDao.getById(id)?.let { entity ->
-                val poi = entity.toDomain()
-                memoryCache.put(cacheKey, poi)
-                return@withContext Result.Success(poi)
+        val poi = memoryCache.get<POI>(cacheKey)
+            ?: try {
+                poiDao.getById(id)?.toDomain()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error fetching POI from disk", e)
+                null
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error fetching POI from disk", e)
-        }
+            ?: return@withContext Result.error(Exception("POI not found: $id"))
 
-        Result.error(Exception("POI not found: $id"))
-    }
-
-    private suspend fun fetchFromNetwork(
-        location: Location,
-        radius: Int,
-        categories: Set<POICategory>?
-    ): Result<List<POI>> {
-        val allPOIs = mutableListOf<POI>()
-
-        // If categories specified, search only for those categories
-        if (categories != null && categories.isNotEmpty()) {
-            for (category in categories) {
-                val googleResult = fetchFromGooglePlaces(location, radius, category)
-                if (googleResult is Result.Success) {
-                    allPOIs.addAll(googleResult.data)
-                }
-                // Rate limiting: delay between requests to avoid API throttling
-                delay(150)
-            }
-        } else {
-            // Fallback: Search only most popular categories if none specified
-            // REDUCED from 18 to 6 to prevent API throttling
-            val commonCategories = listOf(
-                POICategory.LANDMARK,
-                POICategory.MUSEUM,
-                POICategory.PARK,
-                POICategory.RESTAURANT,
-                POICategory.HISTORIC,
-                POICategory.VIEWPOINT
-            )
-
-            for (cat in commonCategories) {
-                val result = fetchFromGooglePlaces(location, radius, cat)
-                if (result is Result.Success) {
-                    allPOIs.addAll(result.data)
-                }
-                // Rate limiting: delay between requests to avoid API throttling
-                delay(150)
+        val enriched = enrichPOIDescriptionUseCase(poi)
+        if (enriched != poi) {
+            try {
+                poiDao.insert(POIEntity.fromDomain(enriched))
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to persist enriched POI", e)
             }
         }
-
-        // Also fetch from Wikipedia for additional attractions
-        val wikipediaResult = fetchFromWikipedia(location, radius)
-        if (wikipediaResult is Result.Success) {
-            allPOIs.addAll(wikipediaResult.data)
-        }
-
-        // If we have any results, return them
-        if (allPOIs.isNotEmpty()) {
-            // Remove duplicates based on proximity (within 50 meters) and same name
-            val uniquePOIs = removeDuplicates(allPOIs)
-
-            // Enrich POIs with AI-generated descriptions for those that need it
-            Log.d(TAG, "Enriching ${uniquePOIs.size} POIs with AI descriptions...")
-            val enrichedPOIs = enrichPOIDescriptionUseCase.enrichMultiple(uniquePOIs)
-            Log.d(TAG, "✅ POI enrichment complete")
-
-            return Result.Success(enrichedPOIs)
-        }
-
-        return Result.error(Exception("No POIs found nearby"))
+        memoryCache.put(cacheKey, enriched)
+        Result.Success(enriched)
     }
 
     /**
@@ -385,41 +356,90 @@ class POIRepositoryImpl @Inject constructor(
         }
     }
 
-    private suspend fun fetchFromCache(cacheKey: String): Result<List<POI>> {
-        memoryCache.get<List<POI>>(cacheKey)?.let {
-            return Result.Success(it)
-        }
-        return Result.error(Exception("Cache miss"))
-    }
+    /**
+     * Returns a cached search result (memory, then disk), or null on a miss.
+     */
+    private suspend fun cachedSearch(key: String): List<POI>? {
+        memoryCache.get<List<POI>>(key)?.let { return it }
 
-    private suspend fun fetchFromDisk(location: Location, radius: Int): Result<List<POI>> {
         return try {
-            // Calculate bounding box from center point and radius
-            val radiusMiles = radius * 0.000621371
-            val latDelta = radiusMiles / 69.0
-            val lonDelta = radiusMiles / (69.0 * Math.cos(Math.toRadians(location.latitude)))
+            val now = System.currentTimeMillis()
+            val entry = responseCacheDao.get(key, minCreatedAt = now - SEARCH_CACHE_TTL_MILLIS) ?: return null
+            val ids = entry.responseText.split(ID_SEPARATOR).filter { it.isNotBlank() }
+            val pois = ids.mapNotNull { id -> poiDao.getById(id)?.toDomain() }
 
-            val pois = poiDao.getInBounds(
-                minLat = location.latitude - latDelta,
-                maxLat = location.latitude + latDelta,
-                minLon = location.longitude - lonDelta,
-                maxLon = location.longitude + lonDelta
-            ).map { it.toDomain() }
+            // POI rows were evicted; treat as a miss so results stay complete
+            if (ids.isNotEmpty() && pois.size < ids.size / 2) return null
 
-            Result.Success(pois)
+            responseCacheDao.recordHit(key, now)
+            memoryCache.put(key, pois)
+            pois
         } catch (e: Exception) {
-            Log.e(TAG, "Disk cache error", e)
-            Result.error(Exception("Disk cache failed: ${e.message}", e))
+            Log.e(TAG, "Search cache read failed", e)
+            null
         }
     }
 
-    private suspend fun cacheToDisk(pois: List<POI>) {
-        try {
-            val entities = pois.map { POIEntity.fromDomain(it) }
-            poiDao.insertAll(entities)
+    /**
+     * Persists a search result and returns the POIs merged with any earlier enrichment.
+     */
+    private suspend fun storeSearch(
+        key: String,
+        operation: String,
+        pois: List<POI>,
+        costUsd: Double
+    ): List<POI> {
+        return try {
+            // Keep descriptions enriched on an earlier visit instead of overwriting them
+            val merged = pois.map { poi ->
+                val existing = poiDao.getById(poi.id)
+                if (existing?.fullDescription != null && poi.fullDescription == null) {
+                    poi.copy(fullDescription = existing.fullDescription, description = existing.description ?: poi.description)
+                } else {
+                    poi
+                }
+            }
+            poiDao.insertAll(merged.map { POIEntity.fromDomain(it) })
+
+            val now = System.currentTimeMillis()
+            responseCacheDao.put(
+                ApiResponseCacheEntity(
+                    cacheKey = key,
+                    operation = operation,
+                    responseText = merged.joinToString(ID_SEPARATOR) { it.id },
+                    model = null,
+                    costUsd = costUsd,
+                    createdAt = now,
+                    lastHitAt = now,
+                    hitCount = 0
+                )
+            )
+            memoryCache.put(key, merged)
+            merged
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to cache to disk", e)
+            Log.e(TAG, "Failed to cache search results", e)
+            pois
         }
+    }
+
+    private fun recordSearchCacheHit(savedUsd: Double) {
+        usageTracker.record(
+            ApiUsageEvent(
+                service = APIService.PLACES_API,
+                operation = UsageOperation.PLACES_NEARBY,
+                cacheHit = true,
+                savedUsd = savedUsd,
+                detail = UsageOperation.CACHE_POI_SEARCH
+            )
+        )
+    }
+
+    /**
+     * Cache key for one search: ~1 km area cell, radius rounded to the kilometer, category.
+     */
+    private fun searchCacheKey(location: Location, radius: Int, category: String): String {
+        return "places:${"%.2f".format(location.latitude)},${"%.2f".format(location.longitude)}:" +
+            "r${(radius + 500) / 1000}:$category"
     }
 
     private fun mapCategoryToYelp(category: POICategory?): String? {
@@ -599,47 +619,24 @@ class POIRepositoryImpl @Inject constructor(
         }
     }
 
-    /**
-     * Finds a cached result for a nearby location within the tolerance radius.
-     * Returns null if no nearby cache hit is found.
-     */
-    private fun findNearbyCachedResult(
-        location: Location,
-        radius: Int,
-        toleranceMiles: Double
-    ): List<POI>? {
-        // Check memory cache for nearby locations
-        // Generate potential cache keys for locations within tolerance
-        val latStep = toleranceMiles / 69.0 // Approximate degrees per mile latitude
-        val lonStep = toleranceMiles / (69.0 * Math.cos(Math.toRadians(location.latitude)))
-
-        // Check a 3x3 grid of nearby cache keys
-        for (latOffset in -1..1) {
-            for (lonOffset in -1..1) {
-                val nearbyLat = location.latitude + (latOffset * latStep)
-                val nearbyLon = location.longitude + (lonOffset * lonStep)
-                val nearbyCacheKey = CacheKeyBuilder.poisByLocation(nearbyLat, nearbyLon, radius)
-
-                memoryCache.get<List<POI>>(nearbyCacheKey)?.let { cachedPOIs ->
-                    // Filter POIs to ensure they're actually within the original radius
-                    val filteredPOIs = cachedPOIs.filter { poi ->
-                        val distanceToLocation = poi.location.distanceTo(location)
-                        distanceToLocation <= (radius * 0.000621371) // Convert meters to miles
-                    }
-
-                    if (filteredPOIs.isNotEmpty()) {
-                        return filteredPOIs
-                    }
-                }
-            }
-        }
-
-        return null
-    }
-
     companion object {
         private const val TAG = "POIRepository"
         private const val DEFAULT_RADIUS = 5000 // meters (~3 miles)
-        private val GOOGLE_PLACES_API_KEY: String get() = BuildConfig.GOOGLE_PLACES_API_KEY
+        private val GOOGLE_PLACES_API_KEY = BuildConfig.GOOGLE_PLACES_API_KEY
+
+        /** Google Places content may be cached for at most 30 days. */
+        private val SEARCH_CACHE_TTL_MILLIS = java.util.concurrent.TimeUnit.DAYS.toMillis(30)
+        private const val ID_SEPARATOR = "\n"
+        private const val WIKIPEDIA_SEARCH = "WIKIPEDIA"
+
+        /** Categories searched when none are selected (each is one paid Places request). */
+        private val DEFAULT_CATEGORIES = listOf(
+            POICategory.LANDMARK,
+            POICategory.MUSEUM,
+            POICategory.PARK,
+            POICategory.RESTAURANT,
+            POICategory.HISTORIC,
+            POICategory.VIEWPOINT
+        )
     }
 }

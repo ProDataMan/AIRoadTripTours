@@ -1,105 +1,63 @@
 package com.airoadtrip.domain.service
 
-import android.content.Context
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import com.airoadtrip.core.utils.Result
 import com.airoadtrip.domain.model.NarrationSession
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Manages audio playback for tour narrations using TextToSpeech.
+ * Plays one narration at a time with a completion callback (used by the tour
+ * introduction sequence).
+ *
+ * Delegates to the shared [TextToSpeechService] engine rather than owning its own
+ * TextToSpeech instance.
  */
 @Singleton
 class AudioPlaybackManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    private val ttsService: TextToSpeechService
 ) {
 
     private val _currentSession = MutableStateFlow<NarrationSession?>(null)
     val currentSession: Flow<NarrationSession?> = _currentSession.asStateFlow()
 
-    private var textToSpeech: TextToSpeech? = null
-    private var isTtsInitialized = false
-    private val initializationCallbacks = mutableListOf<() -> Unit>()
-    private var onCompletionCallback: (() -> Unit)? = null
+    private var playbackJob: Job? = null
 
-    init {
-        // Initialize TextToSpeech
-        textToSpeech = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                textToSpeech?.language = Locale.US
-                isTtsInitialized = true
-
-                // Execute any pending callbacks
-                initializationCallbacks.forEach { it() }
-                initializationCallbacks.clear()
-            }
-        }
-
-        // Set up utterance progress listener
-        textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                // Narration started
-            }
-
-            override fun onDone(utteranceId: String?) {
-                // Narration completed - trigger callback
-                onCompletionCallback?.invoke()
-            }
-
-            override fun onError(utteranceId: String?) {
-                // Error occurred - also trigger callback to advance
-                onCompletionCallback?.invoke()
-            }
-        })
-    }
+    @Volatile
+    private var stopRequested = false
 
     /**
      * Initializes the audio playback system.
      */
     suspend fun initialize(): Result<Unit> {
-        return if (isTtsInitialized) {
+        return if (ttsService.initialize()) {
             Result.Success(Unit)
         } else {
-            Result.Success(Unit) // TTS is initializing asynchronously
+            Result.Error(IllegalStateException("Text-to-speech engine unavailable"))
         }
     }
 
     /**
-     * Plays a narration with the given scope and optional completion callback.
+     * Plays a narration, replacing anything currently playing.
+     *
+     * [onComplete] runs when the narration finishes or fails, but not when playback
+     * was stopped, so sequences can auto-advance without restarting after a cancel.
      */
     fun playNarration(narration: String, scope: CoroutineScope, onComplete: (() -> Unit)? = null) {
-        onCompletionCallback = onComplete
-        scope.launch {
-            if (isTtsInitialized) {
-                speakNarration(narration)
-            } else {
-                // Queue the narration to play after initialization
-                initializationCallbacks.add {
-                    speakNarration(narration)
-                }
+        playbackJob?.cancel()
+        stopRequested = false
+        playbackJob = scope.launch {
+            ttsService.speakAndAwait(narration, "narration_${System.currentTimeMillis()}")
+            if (isActive && !stopRequested) {
+                onComplete?.invoke()
             }
         }
-    }
-
-    /**
-     * Speaks the narration using TextToSpeech.
-     */
-    private fun speakNarration(narration: String) {
-        textToSpeech?.speak(
-            narration,
-            TextToSpeech.QUEUE_FLUSH, // Replace any current speech
-            null,
-            "narration_${System.currentTimeMillis()}"
-        )
     }
 
     /**
@@ -113,7 +71,7 @@ class AudioPlaybackManager @Inject constructor(
      * Pauses playback.
      */
     fun pause() {
-        textToSpeech?.stop()
+        stopSpeech()
         _currentSession.value = _currentSession.value?.copy(isPlaying = false)
     }
 
@@ -121,7 +79,7 @@ class AudioPlaybackManager @Inject constructor(
      * Stops playback.
      */
     fun stop() {
-        textToSpeech?.stop()
+        stopSpeech()
         _currentSession.value = null
     }
 
@@ -140,12 +98,15 @@ class AudioPlaybackManager @Inject constructor(
     }
 
     /**
-     * Shuts down the audio playback system.
+     * Stops playback. The shared TTS engine stays alive for other features.
      */
     fun shutdown() {
         stop()
-        textToSpeech?.shutdown()
-        textToSpeech = null
-        isTtsInitialized = false
+    }
+
+    private fun stopSpeech() {
+        stopRequested = true
+        playbackJob?.cancel()
+        playbackJob = null
     }
 }

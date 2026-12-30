@@ -9,17 +9,13 @@ import com.airoadtrip.domain.model.Narration
 import com.airoadtrip.domain.manager.AudioTourManager
 import com.airoadtrip.domain.model.NarrationSession
 import com.airoadtrip.domain.model.PlaybackState
-import com.airoadtrip.domain.service.AudioPlaybackManager
+import com.airoadtrip.domain.model.TourProgress
 import com.airoadtrip.domain.service.LocationService
-import com.airoadtrip.domain.usecase.MonitorProximityUseCase
-import com.airoadtrip.domain.model.ProximityMonitoringResult
 import com.airoadtrip.domain.service.NavigationService
 import com.airoadtrip.domain.service.RouteInfo
-import com.airoadtrip.data.manager.ProximityMonitor
 import com.airoadtrip.data.manager.RouteAdherenceMonitor
 import com.airoadtrip.data.manager.RouteAdherenceStatus
 import com.airoadtrip.data.service.GeofencingService
-import com.airoadtrip.data.service.TourLocationTrackingService
 import com.airoadtrip.service.TourAudioService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -48,13 +44,10 @@ import javax.inject.Inject
 class TourViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val audioTourManager: AudioTourManager,
-    private val audioPlaybackManager: AudioPlaybackManager,
     private val locationService: LocationService,
-    private val monitorProximityUseCase: MonitorProximityUseCase,
     private val tourRepository: com.airoadtrip.domain.repository.TourRepository,
     private val navigationService: NavigationService,
     private val geofencingService: GeofencingService,
-    private val proximityMonitor: ProximityMonitor,
     private val routeAdherenceMonitor: RouteAdherenceMonitor
 ) : ViewModel() {
 
@@ -80,6 +73,19 @@ class TourViewModel @Inject constructor(
                 // Get the active tour from repository
                 tourRepository.getActiveTour().fold(
                     onSuccess = { tour ->
+                        // Returning to a tour that is already running: reattach, don't restart
+                        if (audioTourManager.activeTourId() == tour.id) {
+                            currentTour = tour
+                            _uiState.update {
+                                it.copy(
+                                    tourName = tour.name,
+                                    totalDistance = tour.totalDistanceMiles ?: it.totalDistance,
+                                    estimatedDuration = tour.estimatedDurationMinutes ?: it.estimatedDuration
+                                )
+                            }
+                            return@fold
+                        }
+
                         // Get current location
                         locationService.getCurrentLocation()?.let { location ->
                             // Start the tour
@@ -161,14 +167,13 @@ class TourViewModel @Inject constructor(
                     }
                 )
 
-                // Start foreground service for background audio and location monitoring
+                // Foreground service feeds GPS into the tour manager and keeps narration
+                // running while the app is in the background
                 TourAudioService.start(context, tour.name)
 
-                // Start background location tracking service
-                TourLocationTrackingService.startService(context)
-
-                // Note: Location monitoring is handled by TourAudioService to survive Activity lifecycle
-                // Route adherence monitoring is also handled by the service
+                // Seed proximity with the starting location so a POI we're already near
+                // is narrated without waiting for the first GPS update
+                audioTourManager.updateProximity(currentLocation, null)
 
                 _uiState.update {
                     it.copy(
@@ -324,6 +329,44 @@ class TourViewModel @Inject constructor(
                 _uiState.update { it.copy(isMonitoring = monitoring) }
             }
         }
+
+        viewModelScope.launch {
+            audioTourManager.currentSpeedMph.collect { speed ->
+                _uiState.update { it.copy(currentSpeed = speed) }
+            }
+        }
+
+        viewModelScope.launch {
+            audioTourManager.tourProgress.collect { progress ->
+                _uiState.update { it.copy(tourProgress = progress) }
+            }
+        }
+
+        viewModelScope.launch {
+            audioTourManager.currentLocation.collect { location ->
+                if (location == null) return@collect
+                _uiState.update { it.copy(currentLocation = location) }
+                updateRouteAdherence(location)
+            }
+        }
+    }
+
+    /**
+     * Checks the driver's position against the planned route to the POI being approached.
+     * Only reports deviation; the user decides whether to pay for a re-route.
+     */
+    private fun updateRouteAdherence(location: Location) {
+        val state = _uiState.value
+        val segments = state.routeSegments ?: return
+        val targetPoiId = state.currentSession?.poiId
+        val segment = segments.firstOrNull { it.toPOI.id == targetPoiId } ?: segments.firstOrNull() ?: return
+
+        val status = routeAdherenceMonitor.checkRouteAdherence(location, segment.routeInfo)
+        val etaSeconds = state.currentSession?.let { session ->
+            val speed = state.currentSpeed?.takeIf { it > 1.0 } ?: return@let null
+            (location.distanceTo(session.poi.location) / speed * 3600).toLong()
+        }
+        _uiState.update { it.copy(routeAdherenceStatus = status, etaToNextPOI = etaSeconds) }
     }
 
     /**
@@ -367,11 +410,15 @@ class TourViewModel @Inject constructor(
      */
     fun stopTour() {
         viewModelScope.launch {
-            audioPlaybackManager.shutdown()
+            // Records the run in history (completed or stopped early) and stops narration
             audioTourManager.stopTour()
 
             // Stop foreground service (which handles location monitoring)
             TourAudioService.stop(context)
+
+            // Geofences outlive the app; remove them so they stop waking the device
+            geofencingService.removeAllGeofences()
+            tourRepository.clearActiveTour()
 
             _uiState.update { TourUiState() } // Reset to initial state
         }
@@ -417,6 +464,7 @@ data class TourUiState(
     val currentSpeed: Double? = null,
     val locationAccuracy: Double = 0.0,
     val isMonitoring: Boolean = false,
+    val tourProgress: TourProgress = TourProgress(),
 
     // UI state
     val isLoading: Boolean = false,
@@ -478,9 +526,15 @@ data class TourUiState(
      * Returns progress percentage (0-100).
      */
     val progressPercentage: Int
-        get() = if (sessions.isNotEmpty()) {
-            ((currentSessionIndex.toFloat() / sessions.size) * 100).toInt()
+        get() = if (tourProgress.totalPois > 0) {
+            (tourProgress.finishedPois * 100) / tourProgress.totalPois
         } else {
             0
         }
+
+    /**
+     * Returns true once every POI has been arrived at or driven past.
+     */
+    val isTourComplete: Boolean
+        get() = tourProgress.isComplete || playbackState == PlaybackState.COMPLETED
 }

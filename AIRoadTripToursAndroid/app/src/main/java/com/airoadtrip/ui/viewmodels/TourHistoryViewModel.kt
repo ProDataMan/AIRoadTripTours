@@ -3,6 +3,7 @@ package com.airoadtrip.ui.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.airoadtrip.core.models.Tour
+import com.airoadtrip.core.models.TourHistory
 import com.airoadtrip.domain.repository.TourRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,10 @@ class TourHistoryViewModel @Inject constructor(
 
     private val _tourHistory = MutableStateFlow<List<Tour>>(emptyList())
     val tourHistory: StateFlow<List<Tour>> = _tourHistory.asStateFlow()
+
+    // Tours actually driven (completed or stopped early), newest first
+    private val _tourRuns = MutableStateFlow<List<TourHistory>>(emptyList())
+    val tourRuns: StateFlow<List<TourHistory>> = _tourRuns.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -45,6 +50,10 @@ class TourHistoryViewModel @Inject constructor(
                     onFailure = {
                         _tourHistory.value = emptyList()
                     }
+                )
+                tourRepository.getTourRuns().fold(
+                    onSuccess = { runs -> _tourRuns.value = runs },
+                    onFailure = { _tourRuns.value = emptyList() }
                 )
             } catch (e: Exception) {
                 _tourHistory.value = emptyList()
@@ -74,4 +83,20 @@ class TourHistoryViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * Deletes a run from history.
+     */
+    fun deleteTourRun(runId: String) {
+        viewModelScope.launch {
+            tourRepository.deleteTourRun(runId)
+            _tourRuns.value = _tourRuns.value.filter { it.id != runId }
+        }
+    }
+
+    /**
+     * Finds the saved tour a run was made from (for "drive again").
+     */
+    fun savedTourFor(run: TourHistory): Tour? =
+        _tourHistory.value.firstOrNull { it.id == run.tourId }
 }

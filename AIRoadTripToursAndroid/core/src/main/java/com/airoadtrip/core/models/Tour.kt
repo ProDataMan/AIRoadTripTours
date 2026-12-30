@@ -101,12 +101,21 @@ data class TourHistory(
     @Json(name = "completedAt") val completedAt: Long? = null,
     @Json(name = "duration") val duration: Int? = null, // minutes
     @Json(name = "distance") val distance: Double? = null, // miles
-    @Json(name = "poisVisited") val poisVisited: Int = 0
+    @Json(name = "poisVisited") val poisVisited: Int = 0,
+    @Json(name = "tourId") val tourId: String? = null,
+    @Json(name = "endedAt") val endedAt: Long? = null, // set whether completed or stopped early
+    @Json(name = "poisTotal") val poisTotal: Int = 0,
+    @Json(name = "costUsd") val costUsd: Double = 0.0 // API spend attributed to this run
 ) {
     /**
      * Returns whether the tour was completed.
      */
     fun isCompleted(): Boolean = completedAt != null
+
+    /**
+     * Returns whether the run is still in progress.
+     */
+    fun isInProgress(): Boolean = endedAt == null
 
     /**
      * Returns formatted completion date.

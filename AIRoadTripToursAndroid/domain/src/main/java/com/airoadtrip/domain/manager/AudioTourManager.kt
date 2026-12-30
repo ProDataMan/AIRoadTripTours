@@ -8,6 +8,7 @@ import com.airoadtrip.domain.model.ActiveTour
 import com.airoadtrip.domain.model.Narration
 import com.airoadtrip.domain.model.NarrationSession
 import com.airoadtrip.domain.model.PlaybackState
+import com.airoadtrip.domain.model.TourProgress
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -24,6 +25,18 @@ interface AudioTourManager {
     val currentSessionIndex: Flow<Int>
     val currentNarration: Flow<Narration?>
     val isMonitoring: Flow<Boolean>
+    val currentLocation: Flow<Location?>
+    val currentSpeedMph: Flow<Double?>
+    val tourProgress: Flow<TourProgress>
+
+    /**
+     * Handles a geofence transition for a POI.
+     *
+     * @param poiId POI the geofence belongs to
+     * @param zone Zone name: "teaser", "detailed", "arrival" or "exit"
+     * @param transition "enter", "exit" or "dwell"
+     */
+    fun onGeofenceEvent(poiId: String, zone: String, transition: String)
 
     /**
      * Updates the current location to check for proximity-triggered narrations.
@@ -61,6 +74,11 @@ interface AudioTourManager {
      * @return true if a tour is active, false otherwise
      */
     fun isTourActive(): Boolean
+
+    /**
+     * ID of the tour currently loaded, or null.
+     */
+    fun activeTourId(): String?
 
     /**
      * Initialize the audio tour manager with a tour.

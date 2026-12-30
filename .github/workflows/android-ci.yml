@@ -1,0 +1,106 @@
+name: Android build and tests
+
+on:
+  push:
+    branches: [master]
+    paths: ["AIRoadTripToursAndroid/**", ".github/workflows/android-ci.yml"]
+  pull_request:
+    paths: ["AIRoadTripToursAndroid/**", ".github/workflows/android-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gradle:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: app-build, tasks: ":app:assembleDebug" }
+          - { name: core-tests, tasks: ":core:testDebugUnitTest" }
+          - { name: data-tests, tasks: ":data:testDebugUnitTest" }
+          - { name: domain-tests, tasks: ":domain:testDebugUnitTest" }
+    defaults:
+      run:
+        shell: bash
+        working-directory: AIRoadTripToursAndroid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Use placeholder settings (no real API keys in CI)
+        run: cp gradle.properties.example gradle.properties
+      - name: Gradle ${{ matrix.tasks }}
+        run: ./gradlew ${{ matrix.tasks }} --continue --stacktrace
+      - name: Test totals
+        if: ${{ !cancelled() && matrix.name != 'app-build' }}
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t = f = s = 0
+          for p in glob.glob('*/build/test-results/**/*.xml', recursive=True):
+              r = ET.parse(p).getroot()
+              t += int(r.get('tests')); f += int(r.get('failures')) + int(r.get('errors')); s += int(r.get('skipped'))
+          print(f"::notice::{t} tests, {f} failed, {s} skipped")
+          PY
+
+  screen-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: AIRoadTripToursAndroid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Use placeholder settings (no real API keys in CI)
+        run: cp gradle.properties.example gradle.properties
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Build before the emulator starts
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Screen tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          working-directory: AIRoadTripToursAndroid
+          script: bash run-screen-tests.sh
+      - name: Test totals
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t = f = s = 0
+          for p in glob.glob('app/build/outputs/androidTest-results/**/*.xml', recursive=True):
+              r = ET.parse(p).getroot()
+              t += int(r.get('tests')); f += int(r.get('failures')) + int(r.get('errors') or 0); s += int(r.get('skipped') or 0)
+          print(f"::notice::{t} screen tests, {f} failed, {s} skipped")
+          PY
+      - name: Keep the report when tests fail
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-test-report
+          path: AIRoadTripToursAndroid/app/build/reports/androidTests
